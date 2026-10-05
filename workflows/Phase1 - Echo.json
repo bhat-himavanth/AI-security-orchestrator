@@ -1,0 +1,66 @@
+{
+  "name": "Phase1 - Echo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "Security-event",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0f200619-79f2-48e4-a0e5-0028c6c5895f",
+      "name": "Webhook",
+      "webhookId": "40aabdec-75bc-43bc-b91c-48b56d76c56b"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/analyze",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "f7f7e2d9-02dd-4eb1-9f4d-db6daae2dc1d",
+      "name": "HTTP Request"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cbb21013-3140-4a95-89ea-d031009a795a",
+  "meta": {
+    "instanceId": "7771227b7986d7506312e24e9bdf350578f3b2286e344fc3ec4e51a555599ba8"
+  },
+  "nodeGroups": [],
+  "id": "NyWsAcvMZK3j6bv0",
+  "tags": []
+}
