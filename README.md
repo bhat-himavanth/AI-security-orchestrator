@@ -1,0 +1,40 @@
+# AI Security Orchestrator
+
+A lightweight, cost-aware, adaptive and privacy-preserving security orchestration framework for resource-constrained organizations. Cheap checks run first, AI reasoning is used only on suspicious events, and uncertain events are escalated to deeper analysis. Everything runs locally (n8n, FastAPI, Ollama).
+
+First use case: phishing detection.
+
+## Architecture (target)
+
+```mermaid
+flowchart TD
+    A[Security event] --> B[n8n orchestrator]
+    B --> C[Cheap security checks]
+    C --> D[Evidence normalization and fusion]
+    D --> E[Local AI - Ollama]
+    E --> F{Confident?}
+    F -- yes --> G[Policy engine]
+    F -- no --> H[Additional analysis]
+    H --> E
+    G --> I[Action: allow / alert / review / quarantine / block]
+    I --> J[(Audit DB)]
+```
+
+## Status
+
+| Phase | Description | Status |
+|---|---|---|
+| 0 | Environment (WSL2, Docker, Python, Git, Ollama) | Implemented |
+| 1 | n8n to FastAPI pipeline | Implemented |
+| 2-15 | Modules, evidence, AI, policy, privacy, audit, evaluation | Planned |
+
+## Run locally
+
+    docker compose up -d --build
+    curl http://localhost:8000/health
+
+n8n runs at http://localhost:5678. Import the workflow from `workflows/`.
+
+## Docs
+
+See [docs/phase-0-1-documentation.md](docs/phase-0-1-documentation.md).
