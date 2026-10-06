@@ -26,7 +26,8 @@ flowchart TD
 |---|---|---|
 | 0 | Environment (WSL2, Docker, Python, Git, Ollama) | Implemented |
 | 1 | n8n to FastAPI pipeline | Implemented |
-| 2-15 | Modules, evidence, AI, policy, privacy, audit, evaluation | Planned |
+| 2 | Security module framework (interface, registry, runner) | Implemented |
+| 3-15 | Real checks, evidence schema, AI, policy, privacy, audit, evaluation | Planned |
 
 ## Run locally
 

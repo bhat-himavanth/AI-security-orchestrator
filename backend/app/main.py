@@ -1,17 +1,13 @@
 import time
 from datetime import datetime, timezone
-from typing import Any
 
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.1.0")
+from app.runner import run_modules
+from app.schemas import ModuleResult, SecurityEvent
+from app.security_modules.registry import REGISTRY
 
-
-class SecurityEvent(BaseModel):
-    event_id: str
-    event_type: str = "email"
-    payload: dict[str, Any] = Field(default_factory=dict)
+app = FastAPI(title="AI Security Orchestrator API", version="0.2.0")
 
 
 @app.get("/health")
@@ -19,11 +15,25 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/modules")
+def list_modules():
+    return [
+        {"name": m.name, "description": m.description, "cost": m.cost}
+        for m in REGISTRY.values()
+    ]
+
+
+@app.post("/modules/{module_name}/run", response_model=ModuleResult)
+def run_single_module(module_name: str, event: SecurityEvent):
+    if module_name not in REGISTRY:
+        raise HTTPException(status_code=404, detail=f"Unknown module: {module_name}")
+    return run_modules(event, [module_name])[0]
+
+
 @app.post("/analyze")
 def analyze(event: SecurityEvent):
     started = time.perf_counter()
-
-    # Phase 1: no security logic yet. We only prove the pipe works.
+    results = run_modules(event)
     elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
 
     return {
@@ -32,5 +42,6 @@ def analyze(event: SecurityEvent):
         "received_at": datetime.now(timezone.utc).isoformat(),
         "payload_keys": list(event.payload.keys()),
         "status": "received",
+        "module_results": results,
         "processing_time_ms": elapsed_ms,
     }
