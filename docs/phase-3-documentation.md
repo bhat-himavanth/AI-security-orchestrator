@@ -210,9 +210,9 @@ For `https://login.malicious-example.test/verify`, `reputation` returns `["Known
 
 | Check | Expected | Result |
 |---|---|---|
-| `./scripts/validate_phase3.sh` | `Passed: 17   Failed: 0` | [ ] |
-| `./scripts/validate_phase2.sh` | `Passed: 9` (regression) | [ ] |
-| `./scripts/validate_phase1.sh` | `Passed: 6` (regression, n8n workflow Published) | [ ] |
+| `./scripts/validate_phase3.sh` | `Passed: 17   Failed: 0` | [x] |
+| `./scripts/validate_phase2.sh` | `Passed: 9` (regression) | [x] |
+| `./scripts/validate_phase1.sh` | `Passed: 6` (regression, n8n workflow Published) | [x] |
 | Scenario B through the n8n webhook | same four modules as in section 7 | [ ] |
 
 **Pre-test note:** before this guide was written, the same files and the same 17 checks were run against a local copy of the API outside Docker and passed 17 of 17. Phase 3 counts as Implemented only after the run in your Docker environment passes, which is what the table above records.
