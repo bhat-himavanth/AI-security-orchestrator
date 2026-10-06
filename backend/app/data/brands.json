@@ -1,0 +1,19 @@
+{
+  "microsoft": ["microsoft.com", "live.com", "office.com", "outlook.com", "microsoftonline.com"],
+  "google": ["google.com", "google.co.in", "gmail.com", "googleapis.com", "youtube.com"],
+  "paypal": ["paypal.com", "paypal.me"],
+  "apple": ["apple.com", "icloud.com"],
+  "amazon": ["amazon.com", "amazon.in", "amazon.co.uk", "amazonaws.com"],
+  "facebook": ["facebook.com", "fb.com"],
+  "netflix": ["netflix.com"],
+  "instagram": ["instagram.com"],
+  "linkedin": ["linkedin.com"],
+  "github": ["github.com", "githubusercontent.com"],
+  "dropbox": ["dropbox.com"],
+  "whatsapp": ["whatsapp.com"],
+  "docusign": ["docusign.com", "docusign.net"],
+  "hdfcbank": ["hdfcbank.com"],
+  "icicibank": ["icicibank.com"],
+  "flipkart": ["flipkart.com"],
+  "paytm": ["paytm.com"]
+}

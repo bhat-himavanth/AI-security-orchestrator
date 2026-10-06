@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Any
 
 from app.schemas import Evidence, SecurityEvent, Severity
 
@@ -18,15 +19,34 @@ class SecurityModule(ABC):
     def analyze(self, event: SecurityEvent) -> list[Evidence]:
         ...
 
-    def not_implemented(self, event: SecurityEvent) -> list[Evidence]:
-        """Placeholder evidence used until a module's real logic exists."""
-        return [
-            Evidence(
-                event_id=event.event_id,
-                module=self.name,
-                finding="Module not implemented yet",
-                severity=Severity.INFO,
-                confidence=0.0,
-                explanation="Placeholder until the real check is built in Phase 3.",
-            )
-        ]
+    def make_evidence(
+        self,
+        event: SecurityEvent,
+        *,
+        finding: str,
+        severity: Severity,
+        confidence: float,
+        data: dict[str, Any],
+        explanation: str,
+    ) -> Evidence:
+        return Evidence(
+            event_id=event.event_id,
+            module=self.name,
+            finding=finding,
+            severity=severity,
+            confidence=confidence,
+            evidence=data,
+            explanation=explanation,
+        )
+
+    def no_target(
+        self, event: SecurityEvent, reason: str = "The event payload has no usable 'url'."
+    ) -> Evidence:
+        return self.make_evidence(
+            event,
+            finding="No usable URL in event",
+            severity=Severity.INFO,
+            confidence=0.0,
+            data={},
+            explanation=reason,
+        )

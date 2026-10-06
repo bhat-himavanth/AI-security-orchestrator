@@ -1,0 +1,16 @@
+{
+  "known_malicious": [
+    "malicious-example.test",
+    "phish-demo.test",
+    "my-test-bad.test"
+  ],
+  "known_safe": [
+    "microsoft.com",
+    "google.com",
+    "apple.com",
+    "amazon.com",
+    "github.com",
+    "wikipedia.org",
+    "paypal.com"
+  ]
+}

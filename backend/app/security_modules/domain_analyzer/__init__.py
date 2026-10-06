@@ -1,5 +1,15 @@
-from app.schemas import Evidence, SecurityEvent
+import os
+
+from app.schemas import Evidence, SecurityEvent, Severity
 from app.security_modules.base import SecurityModule
+from app.security_modules.utils import get_url, parse_url
+
+from .rdap import lookup_domain_age
+
+SUSPICIOUS_TLDS = {
+    "xyz", "top", "tk", "ml", "ga", "cf", "gq", "click", "link", "work",
+    "zip", "mov", "icu", "buzz", "cyou", "rest", "monster", "loan", "country", "kim",
+}
 
 
 class DomainAnalyzer(SecurityModule):
@@ -8,4 +18,83 @@ class DomainAnalyzer(SecurityModule):
     cost = "cheap"
 
     def analyze(self, event: SecurityEvent) -> list[Evidence]:
-        return self.not_implemented(event)
+        url = get_url(event)
+        if url is None:
+            return [self.no_target(event)]
+
+        parsed = parse_url(url)
+        if parsed is None:
+            return [self.no_target(event, "The URL could not be parsed into a valid host.")]
+
+        if parsed.is_ip:
+            return [
+                self.make_evidence(
+                    event,
+                    finding="No domain to analyze",
+                    severity=Severity.INFO,
+                    confidence=0.0,
+                    data={"host": parsed.host},
+                    explanation="The host is an IP address, so there is no domain name to check.",
+                )
+            ]
+
+        domain = parsed.registered_domain
+        found: list[Evidence] = []
+
+        if parsed.tld in SUSPICIOUS_TLDS:
+            found.append(
+                self.make_evidence(
+                    event,
+                    finding="Suspicious top-level domain",
+                    severity=Severity.MEDIUM,
+                    confidence=0.6,
+                    data={"domain": domain, "tld": parsed.tld},
+                    explanation=f".{parsed.tld} is a TLD frequently used in abusive domains.",
+                )
+            )
+
+        found.append(self._age_evidence(event, domain))
+        return found
+
+    def _age_evidence(self, event: SecurityEvent, domain: str) -> Evidence:
+        age, source = self._find_age(event, domain)
+
+        if age is None:
+            return self.make_evidence(
+                event,
+                finding="Domain age unavailable",
+                severity=Severity.INFO,
+                confidence=0.0,
+                data={"domain": domain, "domain_age_days": None},
+                explanation="No registration date was supplied and no live lookup succeeded.",
+            )
+
+        if age <= 7:
+            finding, severity, confidence = "Recently registered domain", Severity.HIGH, 0.91
+        elif age <= 30:
+            finding, severity, confidence = "Newly registered domain", Severity.MEDIUM, 0.75
+        elif age <= 90:
+            finding, severity, confidence = "Young domain", Severity.LOW, 0.5
+        else:
+            finding, severity, confidence = "Established domain", Severity.INFO, 0.8
+
+        return self.make_evidence(
+            event,
+            finding=finding,
+            severity=severity,
+            confidence=confidence,
+            data={"domain": domain, "domain_age_days": age, "source": source},
+            explanation=f"Domain was registered {age} day(s) ago.",
+        )
+
+    def _find_age(self, event: SecurityEvent, domain: str) -> tuple[int | None, str | None]:
+        supplied = event.payload.get("domain_age_days")
+        if isinstance(supplied, int) and not isinstance(supplied, bool) and supplied >= 0:
+            return supplied, "event"
+
+        if os.getenv("ENABLE_RDAP_LOOKUP", "false").lower() == "true":
+            age = lookup_domain_age(domain)
+            if age is not None:
+                return age, "rdap"
+
+        return None, None
