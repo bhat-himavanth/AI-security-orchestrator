@@ -1,15 +1,11 @@
 import os
 
+from app.intel import store
 from app.schemas import Evidence, SecurityEvent, Severity
 from app.security_modules.base import SecurityModule
-from app.security_modules.utils import get_url, parse_url
+from app.security_modules.utils import get_url, load_data, parse_url
 
 from .rdap import lookup_domain_age
-
-SUSPICIOUS_TLDS = {
-    "xyz", "top", "tk", "ml", "ga", "cf", "gq", "click", "link", "work",
-    "zip", "mov", "icu", "buzz", "cyou", "rest", "monster", "loan", "country", "kim",
-}
 
 
 class DomainAnalyzer(SecurityModule):
@@ -38,25 +34,38 @@ class DomainAnalyzer(SecurityModule):
                 )
             ]
 
+        rules = load_data("heuristics.json")["domain"]
         domain = parsed.registered_domain
         found: list[Evidence] = []
 
-        if parsed.tld in SUSPICIOUS_TLDS:
+        tld_data = self._suspicious_tld(parsed.tld, rules)
+        if tld_data is not None:
             found.append(
                 self.make_evidence(
                     event,
                     finding="Suspicious top-level domain",
                     severity=Severity.MEDIUM,
                     confidence=0.6,
-                    data={"domain": domain, "tld": parsed.tld},
+                    data={"domain": domain, "tld": parsed.tld, **tld_data},
                     explanation=f".{parsed.tld} is a TLD frequently used in abusive domains.",
                 )
             )
 
-        found.append(self._age_evidence(event, domain))
+        found.append(self._age_evidence(event, domain, rules["age_days"]))
         return found
 
-    def _age_evidence(self, event: SecurityEvent, domain: str) -> Evidence:
+    def _suspicious_tld(self, tld: str, rules: dict) -> dict | None:
+        """Use TLD risk computed from the feeds when available, otherwise the fallback list."""
+        if store.has_tld_stats():
+            risk = store.tld_risk(tld)
+            if risk and risk["flagged"]:
+                return {"basis": "computed from feeds", "bad_hosts": risk["bad_hosts"], "lift": risk["lift"]}
+            return None
+        if tld in rules["fallback_suspicious_tlds"]:
+            return {"basis": "fallback list"}
+        return None
+
+    def _age_evidence(self, event: SecurityEvent, domain: str, limits: dict) -> Evidence:
         age, source = self._find_age(event, domain)
 
         if age is None:
@@ -69,11 +78,11 @@ class DomainAnalyzer(SecurityModule):
                 explanation="No registration date was supplied and no live lookup succeeded.",
             )
 
-        if age <= 7:
+        if age <= limits["recent"]:
             finding, severity, confidence = "Recently registered domain", Severity.HIGH, 0.91
-        elif age <= 30:
+        elif age <= limits["new"]:
             finding, severity, confidence = "Newly registered domain", Severity.MEDIUM, 0.75
-        elif age <= 90:
+        elif age <= limits["young"]:
             finding, severity, confidence = "Young domain", Severity.LOW, 0.5
         else:
             finding, severity, confidence = "Established domain", Severity.INFO, 0.8

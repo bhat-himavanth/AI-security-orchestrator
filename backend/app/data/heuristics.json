@@ -1,0 +1,31 @@
+{
+  "url": {
+    "max_length": 75,
+    "max_subdomain_dots": 3,
+    "min_hyphens": 3,
+    "suspicious_words": [
+      "login", "signin", "verify", "secure", "account", "update",
+      "password", "wallet", "banking", "confirm", "suspend"
+    ],
+    "shorteners": ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly"]
+  },
+  "domain": {
+    "fallback_suspicious_tlds": [
+      "xyz", "top", "tk", "ml", "ga", "cf", "gq", "click", "link", "work",
+      "zip", "mov", "icu", "buzz", "cyou", "rest", "monster", "loan", "country", "kim"
+    ],
+    "age_days": {"recent": 7, "new": 30, "young": 90}
+  },
+  "typosquatting": {
+    "brand_top_n": 1000,
+    "min_brand_length": 5,
+    "min_fuzzy_brand_length": 6,
+    "min_word_length": 4,
+    "medium_similarity": 0.8,
+    "high_similarity": 0.9
+  },
+  "tld_risk": {
+    "min_bad_hosts": 15,
+    "min_lift": 3.0
+  }
+}

@@ -34,3 +34,6 @@ Thumbs.db
 
 # Docker
 docker-compose.override.yml
+
+# Downloaded intelligence data
+backend/app/data/feeds/

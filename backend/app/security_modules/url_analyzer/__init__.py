@@ -1,14 +1,6 @@
 from app.schemas import Evidence, SecurityEvent, Severity
 from app.security_modules.base import SecurityModule
-from app.security_modules.utils import get_url, parse_url
-
-SUSPICIOUS_WORDS = (
-    "login", "signin", "verify", "secure", "account", "update",
-    "password", "wallet", "banking", "confirm", "suspend",
-)
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly"}
-MAX_NORMAL_LENGTH = 75
-MAX_NORMAL_DOTS = 3
+from app.security_modules.utils import get_url, load_data, parse_url
 
 
 class UrlAnalyzer(SecurityModule):
@@ -34,6 +26,7 @@ class UrlAnalyzer(SecurityModule):
                 )
             ]
 
+        rules = load_data("heuristics.json")["url"]
         found: list[Evidence] = []
 
         def flag(finding, severity, confidence, data, explanation):
@@ -63,12 +56,12 @@ class UrlAnalyzer(SecurityModule):
                  {"host": parsed.host},
                  "Text before the @ is ignored by browsers and can disguise the real destination.")
 
-        if len(url) > MAX_NORMAL_LENGTH:
+        if len(url) > rules["max_length"]:
             flag("Unusually long URL", Severity.MEDIUM, 0.6,
-                 {"length": len(url), "limit": MAX_NORMAL_LENGTH},
+                 {"length": len(url), "limit": rules["max_length"]},
                  f"The URL is {len(url)} characters long, which can hide the real destination.")
 
-        if not parsed.is_ip and parsed.host.count(".") > MAX_NORMAL_DOTS:
+        if not parsed.is_ip and parsed.host.count(".") > rules["max_subdomain_dots"]:
             flag("Many subdomain levels", Severity.MEDIUM, 0.6,
                  {"host": parsed.host, "dots": parsed.host.count(".")},
                  "Deeply nested subdomains are often used to imitate trusted sites.")
@@ -79,12 +72,12 @@ class UrlAnalyzer(SecurityModule):
                  "Internationalized domains can use look-alike characters from other alphabets.")
 
         hyphens = parsed.host.replace("xn--", "").count("-")
-        if hyphens >= 3:
+        if hyphens >= rules["min_hyphens"]:
             flag("Many hyphens in host", Severity.LOW, 0.5,
                  {"host": parsed.host, "hyphens": hyphens},
                  "Long hyphenated hosts are common in throwaway phishing domains.")
 
-        if parsed.registered_domain in SHORTENERS:
+        if parsed.registered_domain in rules["shorteners"]:
             flag("URL shortener", Severity.MEDIUM, 0.6,
                  {"host": parsed.host},
                  "A shortened link hides where it really leads.")
@@ -95,7 +88,7 @@ class UrlAnalyzer(SecurityModule):
                  "The link points to an unusual port.")
 
         searchable = (parsed.host + parsed.path_and_query).lower()
-        words = [word for word in SUSPICIOUS_WORDS if word in searchable]
+        words = [word for word in rules["suspicious_words"] if word in searchable]
         if len(words) >= 2:
             flag("Several credential-related words", Severity.MEDIUM, 0.65,
                  {"words": words},

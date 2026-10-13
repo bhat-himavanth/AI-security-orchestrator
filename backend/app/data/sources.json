@@ -1,0 +1,33 @@
+{
+  "public_suffix_list": {
+    "enabled": true,
+    "type": "public_suffix_list",
+    "description": "Mozilla Public Suffix List, used to find the registered domain",
+    "url": "https://publicsuffix.org/list/public_suffix_list.dat",
+    "max_age_hours": 2160
+  },
+  "tranco": {
+    "enabled": true,
+    "type": "ranking",
+    "description": "Tranco popularity ranking, used for popular-domain checks and the brand list",
+    "url": "https://tranco-list.eu/top-1m.csv.zip",
+    "id_url": "https://tranco-list.eu/top-1m-id",
+    "keep_top": 100000,
+    "max_age_hours": 168
+  },
+  "urlhaus": {
+    "enabled": true,
+    "type": "url_list",
+    "description": "abuse.ch URLhaus: malware distribution URLs (free Auth-Key required)",
+    "url": "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv",
+    "auth_env": "ABUSECH_AUTH_KEY",
+    "max_age_hours": 48
+  },
+  "openphish": {
+    "enabled": true,
+    "type": "url_list",
+    "description": "OpenPhish community feed: phishing URLs (non-commercial use)",
+    "url": "https://openphish.com/feed.txt",
+    "max_age_hours": 48
+  }
+}

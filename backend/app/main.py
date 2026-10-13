@@ -1,13 +1,16 @@
+import threading
 import time
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 
+from app.intel import store, update
+from app.intel.paths import intel_enabled
 from app.runner import run_modules
 from app.schemas import ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.2.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.3.0")
 
 
 @app.get("/health")
@@ -45,3 +48,19 @@ def analyze(event: SecurityEvent):
         "module_results": results,
         "processing_time_ms": elapsed_ms,
     }
+
+
+@app.get("/intel/status")
+def intel_status():
+    return {
+        "enabled": intel_enabled(),
+        "feeds": store.feed_status(),
+        "tld_risk": store.tld_summary(),
+        "last_update": update.last_result,
+    }
+
+
+@app.post("/intel/update")
+def intel_update():
+    threading.Thread(target=update.run_update, daemon=True).start()
+    return {"status": "started", "check": "/intel/status"}
