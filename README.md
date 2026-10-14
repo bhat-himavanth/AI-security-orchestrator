@@ -29,7 +29,8 @@ flowchart TD
 | 2 | Security module framework (interface, registry, runner) | Implemented |
 | 3 | URL, domain, typosquatting and reputation checks (static-list baseline) | Implemented |
 | 3b | Data-source layer: open feeds, popularity ranking, Public Suffix List | Implemented |
-| 4-15 | Evidence schema, fusion, AI, policy, privacy, audit, evaluation | Planned |
+| 4 | Final evidence schema 1.0 (signals, directions, provenance, contract test) | Implemented |
+| 5-15 | Fusion, baseline decision, AI, policy, privacy, audit, evaluation | Planned |
 
 ## Run locally
 

@@ -1,0 +1,194 @@
+[
+  {
+    "id": "event.no_url",
+    "module": "any",
+    "title": "No usable URL in event",
+    "direction": "gap"
+  },
+  {
+    "id": "host.not_a_domain",
+    "module": "any",
+    "title": "No domain to analyze",
+    "direction": "neutral"
+  },
+  {
+    "id": "url.not_https",
+    "module": "url_analyzer",
+    "title": "Connection is not HTTPS",
+    "direction": "risk"
+  },
+  {
+    "id": "url.ip_host",
+    "module": "url_analyzer",
+    "title": "Host is an IP address",
+    "direction": "risk"
+  },
+  {
+    "id": "url.userinfo",
+    "module": "url_analyzer",
+    "title": "URL contains an @ sign",
+    "direction": "risk"
+  },
+  {
+    "id": "url.long",
+    "module": "url_analyzer",
+    "title": "Unusually long URL",
+    "direction": "risk"
+  },
+  {
+    "id": "url.deep_subdomains",
+    "module": "url_analyzer",
+    "title": "Many subdomain levels",
+    "direction": "risk"
+  },
+  {
+    "id": "url.punycode",
+    "module": "url_analyzer",
+    "title": "Punycode domain",
+    "direction": "risk"
+  },
+  {
+    "id": "url.many_hyphens",
+    "module": "url_analyzer",
+    "title": "Many hyphens in host",
+    "direction": "risk"
+  },
+  {
+    "id": "url.shortener",
+    "module": "url_analyzer",
+    "title": "URL shortener",
+    "direction": "risk"
+  },
+  {
+    "id": "url.odd_port",
+    "module": "url_analyzer",
+    "title": "Non-standard port",
+    "direction": "risk"
+  },
+  {
+    "id": "url.credential_words",
+    "module": "url_analyzer",
+    "title": "Several credential-related words",
+    "direction": "risk"
+  },
+  {
+    "id": "url.credential_word",
+    "module": "url_analyzer",
+    "title": "Credential-related word",
+    "direction": "risk"
+  },
+  {
+    "id": "url.malformed",
+    "module": "url_analyzer",
+    "title": "Malformed URL",
+    "direction": "risk"
+  },
+  {
+    "id": "url.clean",
+    "module": "url_analyzer",
+    "title": "No suspicious URL characteristics",
+    "direction": "neutral"
+  },
+  {
+    "id": "domain.suspicious_tld",
+    "module": "domain_analyzer",
+    "title": "Suspicious top-level domain",
+    "direction": "risk"
+  },
+  {
+    "id": "domain.age_recent",
+    "module": "domain_analyzer",
+    "title": "Recently registered domain",
+    "direction": "risk"
+  },
+  {
+    "id": "domain.age_new",
+    "module": "domain_analyzer",
+    "title": "Newly registered domain",
+    "direction": "risk"
+  },
+  {
+    "id": "domain.age_young",
+    "module": "domain_analyzer",
+    "title": "Young domain",
+    "direction": "risk"
+  },
+  {
+    "id": "domain.age_established",
+    "module": "domain_analyzer",
+    "title": "Established domain",
+    "direction": "benign"
+  },
+  {
+    "id": "domain.age_unavailable",
+    "module": "domain_analyzer",
+    "title": "Domain age unavailable",
+    "direction": "gap"
+  },
+  {
+    "id": "brand.official_domain",
+    "module": "typosquatting",
+    "title": "Trusted brand domain",
+    "direction": "benign"
+  },
+  {
+    "id": "brand.popular_domain",
+    "module": "typosquatting",
+    "title": "Popular domain",
+    "direction": "benign"
+  },
+  {
+    "id": "brand.impersonation",
+    "module": "typosquatting",
+    "title": "Possible brand impersonation",
+    "direction": "risk"
+  },
+  {
+    "id": "brand.none_detected",
+    "module": "typosquatting",
+    "title": "No brand impersonation detected",
+    "direction": "neutral"
+  },
+  {
+    "id": "rep.malicious_domain",
+    "module": "reputation",
+    "title": "Known malicious domain",
+    "direction": "risk"
+  },
+  {
+    "id": "rep.malicious_url",
+    "module": "reputation",
+    "title": "Known malicious URL",
+    "direction": "risk"
+  },
+  {
+    "id": "rep.known_safe",
+    "module": "reputation",
+    "title": "Known safe domain",
+    "direction": "benign"
+  },
+  {
+    "id": "rep.host_listed",
+    "module": "reputation",
+    "title": "Host serves known malicious URLs",
+    "direction": "risk"
+  },
+  {
+    "id": "rep.popular",
+    "module": "reputation",
+    "title": "Popular domain",
+    "direction": "benign"
+  },
+  {
+    "id": "rep.unknown",
+    "module": "reputation",
+    "title": "Domain reputation unknown",
+    "direction": "gap"
+  },
+  {
+    "id": "rep.feeds_stale",
+    "module": "reputation",
+    "title": "Threat feed data stale or missing",
+    "direction": "gap"
+  }
+]

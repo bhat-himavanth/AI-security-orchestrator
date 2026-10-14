@@ -15,6 +15,8 @@ def run_modules(event: SecurityEvent, names: list[str] | None = None) -> list[Mo
 
         try:
             evidence = module.analyze(event)
+            for number, item in enumerate(evidence, start=1):
+                item.evidence_id = f"{event.event_id}/{name}/{number}"
             status, error = "ok", None
         except Exception as exc:
             evidence, status, error = [], "error", f"{type(exc).__name__}: {exc}"
@@ -23,6 +25,8 @@ def run_modules(event: SecurityEvent, names: list[str] | None = None) -> list[Mo
         results.append(
             ModuleResult(
                 module=name,
+                version=module.version,
+                cost=module.cost,
                 status=status,
                 duration_ms=duration_ms,
                 evidence=evidence,

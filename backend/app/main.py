@@ -7,10 +7,11 @@ from fastapi import FastAPI, HTTPException
 from app.intel import store, update
 from app.intel.paths import intel_enabled
 from app.runner import run_modules
-from app.schemas import ModuleResult, SecurityEvent
+from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
+from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.3.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.4.0")
 
 
 @app.get("/health")
@@ -21,7 +22,7 @@ def health():
 @app.get("/modules")
 def list_modules():
     return [
-        {"name": m.name, "description": m.description, "cost": m.cost}
+        {"name": m.name, "description": m.description, "cost": m.cost, "version": m.version}
         for m in REGISTRY.values()
     ]
 
@@ -48,6 +49,19 @@ def analyze(event: SecurityEvent):
         "module_results": results,
         "processing_time_ms": elapsed_ms,
     }
+
+
+@app.get("/signals")
+def list_signals():
+    return [
+        {"id": s.id, "module": s.module, "title": s.title, "direction": s.direction}
+        for s in SIGNALS.values()
+    ]
+
+
+@app.get("/schema/evidence")
+def evidence_schema():
+    return Evidence.model_json_schema()
 
 
 @app.get("/intel/status")

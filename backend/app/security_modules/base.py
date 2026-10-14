@@ -1,7 +1,9 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+from app.provenance import derive_sources
 from app.schemas import Evidence, SecurityEvent, Severity
+from app.signals import find_signal
 
 
 class SecurityModule(ABC):
@@ -14,6 +16,7 @@ class SecurityModule(ABC):
     name: str
     description: str
     cost: str = "cheap"
+    version: str = "1.0"
 
     @abstractmethod
     def analyze(self, event: SecurityEvent) -> list[Evidence]:
@@ -29,13 +32,18 @@ class SecurityModule(ABC):
         data: dict[str, Any],
         explanation: str,
     ) -> Evidence:
+        """Build a schema-1.0 Evidence. The finding text must exist in the signal catalog."""
+        signal = find_signal(self.name, finding)
         return Evidence(
             event_id=event.event_id,
             module=self.name,
+            signal=signal.id,
             finding=finding,
+            direction=signal.direction,
             severity=severity,
             confidence=confidence,
             evidence=data,
+            sources=derive_sources(data),
             explanation=explanation,
         )
 
