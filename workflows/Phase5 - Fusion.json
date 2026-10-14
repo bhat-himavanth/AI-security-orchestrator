@@ -1,0 +1,226 @@
+{
+  "name": "Phase5 - Fusion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "security-event-fused",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -448,
+        96
+      ],
+      "id": "4975c0c3-c546-4e94-9664-3ee659135387",
+      "name": "Webhook",
+      "webhookId": "eea832d4-eeb5-4cd8-a598-891109c4a147"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/modules/url_analyzer/run",
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($('Webhook').first().json.body) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -224,
+        96
+      ],
+      "id": "01c15a24-69fb-493e-8069-a9fcf71f6619",
+      "name": "URL analyzer"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/modules/domain_analyzer/run",
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($('Webhook').first().json.body) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -64,
+        96
+      ],
+      "id": "5fce4e5b-75bc-4bc7-a1fb-1f32a6313d4e",
+      "name": "Domain analyzer"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/modules/typosquatting/run",
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($('Webhook').first().json.body) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        96,
+        96
+      ],
+      "id": "a54ab343-0cc7-4e9d-b8de-b411c90a1ead",
+      "name": "Typosquatting"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/modules/reputation/run",
+        "sendBody": true,
+        "specifyBody": "=json",
+        "bodyParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($('Webhook').first().json.body) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        96
+      ],
+      "id": "1ea3dcd4-5d7a-4d9b-8a2f-e355b0b7c444",
+      "name": "Reputation"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/fuse",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event_id: $('Webhook').first().json.body.event_id, module_results: [ $('URL analyzer').first().json, $('Domain analyzer').first().json, $('Typosquatting').first().json, $('Reputation').first().json ] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        96
+      ],
+      "id": "e5eeb56f-d72b-40ec-8c59-ffe5cd740917",
+      "name": "Fuse"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        704,
+        96
+      ],
+      "id": "ce72238b-8288-40bd-8aef-5f000f65f1cc",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "URL analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reputation": {
+      "main": [
+        [
+          {
+            "node": "Fuse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URL analyzer": {
+      "main": [
+        [
+          {
+            "node": "Domain analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Domain analyzer": {
+      "main": [
+        [
+          {
+            "node": "Typosquatting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typosquatting": {
+      "main": [
+        [
+          {
+            "node": "Reputation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fuse": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "761b43c3-efe9-4fdd-8432-33c367967714",
+  "meta": {
+    "instanceId": "7771227b7986d7506312e24e9bdf350578f3b2286e344fc3ec4e51a555599ba8"
+  },
+  "nodeGroups": [],
+  "id": "75WuccLE5IjiXURi",
+  "tags": []
+}

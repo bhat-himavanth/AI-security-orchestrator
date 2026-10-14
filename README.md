@@ -30,7 +30,8 @@ flowchart TD
 | 3 | URL, domain, typosquatting and reputation checks (static-list baseline) | Implemented |
 | 3b | Data-source layer: open feeds, popularity ranking, Public Suffix List | Implemented |
 | 4 | Final evidence schema 1.0 (signals, directions, provenance, contract test) | Implemented |
-| 5-15 | Fusion, baseline decision, AI, policy, privacy, audit, evaluation | Planned |
+| 5 | Evidence fusion (n8n orchestration, /fuse, unified object) | Implemented |
+| 6-15 | Baseline decision, AI, adaptive routing, policy, privacy, audit, evaluation | Planned |
 
 ## Run locally
 

@@ -1,0 +1,20 @@
+{
+  "method": "noisy_or",
+  "severity_weight": {"INFO": 0.0, "LOW": 0.15, "MEDIUM": 0.35, "HIGH": 0.7, "CRITICAL": 0.95},
+  "uncertainty": {
+    "gap_weights": {
+      "rep.unknown": 0.3,
+      "domain.age_unavailable": 0.2,
+      "rep.feeds_stale": 0.2,
+      "event.no_url": 0.6
+    },
+    "default_gap": 0.1,
+    "module_failed": 0.3,
+    "module_missing": 0.3,
+    "conflict": 0.2
+  },
+  "conflict": {
+    "min_risk_severity": "HIGH",
+    "min_benign_confidence": 0.7
+  }
+}
