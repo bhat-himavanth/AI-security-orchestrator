@@ -31,7 +31,8 @@ flowchart TD
 | 3b | Data-source layer: open feeds, popularity ranking, Public Suffix List | Implemented |
 | 4 | Final evidence schema 1.0 (signals, directions, provenance, contract test) | Implemented |
 | 5 | Evidence fusion (n8n orchestration, /fuse, unified object) | Implemented |
-| 6-15 | Baseline decision, AI, adaptive routing, policy, privacy, audit, evaluation | Planned |
+| 6 | Baseline decision engine (rules.json) and evaluation harness | Implemented |
+| 7-15 | Local AI, adaptive routing, policy, privacy, audit, evaluation | Planned |
 
 ## Run locally
 

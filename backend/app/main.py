@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 
+from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.intel import store, update
 from app.intel.paths import intel_enabled
@@ -12,7 +13,7 @@ from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.5.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.6.0")
 
 
 @app.get("/health")
@@ -39,6 +40,8 @@ def run_single_module(module_name: str, event: SecurityEvent):
 def analyze(event: SecurityEvent):
     started = time.perf_counter()
     results = run_modules(event)
+    fused = fuse(event.event_id, results)
+    baseline = decide_baseline(fused)
     elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
 
     return {
@@ -48,7 +51,8 @@ def analyze(event: SecurityEvent):
         "payload_keys": list(event.payload.keys()),
         "status": "received",
         "module_results": results,
-        "fused": fuse(event.event_id, results),
+        "fused": fused,
+        "baseline": baseline,
         "processing_time_ms": elapsed_ms,
     }
 
@@ -56,6 +60,11 @@ def analyze(event: SecurityEvent):
 @app.post("/fuse", response_model=FusedEvidence)
 def fuse_evidence(request: FuseRequest):
     return fuse(request.event_id, request.module_results)
+
+
+@app.post("/decide/baseline", response_model=Decision)
+def decide_with_rules(fused: FusedEvidence):
+    return decide_baseline(fused)
 
 
 @app.get("/signals")

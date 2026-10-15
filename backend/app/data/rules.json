@@ -1,0 +1,56 @@
+{
+  "version": "1.0",
+  "uncertainty_penalty": 0.5,
+  "escalation_uncertainty": 0.25,
+  "rules": [
+    {
+      "id": "known_malicious",
+      "when": {"features.reputation": {"eq": "known_malicious"}},
+      "risk": "CRITICAL", "action": "BLOCK", "attack_type": "KNOWN_THREAT",
+      "confidence": 0.99, "penalize": false, "more_analysis": false,
+      "why": "The URL or domain is listed as malicious."
+    },
+    {
+      "id": "host_serves_known_malware",
+      "when": {"features.reputation": {"eq": "suspicious"}},
+      "risk": "HIGH", "action": "QUARANTINE", "attack_type": "KNOWN_THREAT",
+      "confidence": 0.85, "more_analysis": "if_uncertain",
+      "why": "Other URLs on this host are listed as malicious."
+    },
+    {
+      "id": "strong_evidence",
+      "when": {"scores.combined_risk": {"gte": 0.85}},
+      "risk": "HIGH", "action": "QUARANTINE", "attack_type": "PHISHING",
+      "confidence": 0.85, "more_analysis": "if_uncertain",
+      "why": "Several strong risk signals agree."
+    },
+    {
+      "id": "moderate_evidence",
+      "when": {"scores.combined_risk": {"gte": 0.6}},
+      "risk": "MEDIUM", "action": "REVIEW", "attack_type": "PHISHING",
+      "confidence": 0.65, "more_analysis": "if_uncertain",
+      "why": "Moderate risk signals need a human look."
+    },
+    {
+      "id": "weak_evidence",
+      "when": {"scores.combined_risk": {"gte": 0.3}},
+      "risk": "LOW", "action": "ALERT", "attack_type": "UNKNOWN",
+      "confidence": 0.5, "more_analysis": "if_uncertain",
+      "why": "Some weak risk signals were found."
+    },
+    {
+      "id": "insufficient_evidence",
+      "when": {"scores.data_uncertainty": {"gte": 0.5}},
+      "risk": "LOW", "action": "ALLOW", "attack_type": "UNKNOWN",
+      "confidence": 0.3, "more_analysis": true,
+      "why": "Too little information to judge this event."
+    },
+    {
+      "id": "no_risk_found",
+      "when": {},
+      "risk": "LOW", "action": "ALLOW", "attack_type": "NONE",
+      "confidence": 0.9, "more_analysis": "if_uncertain",
+      "why": "No meaningful risk signals were found."
+    }
+  ]
+}

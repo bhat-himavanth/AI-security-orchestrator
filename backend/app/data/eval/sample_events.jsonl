@@ -1,0 +1,18 @@
+# Synthetic smoke-test sample (16 events). It only proves the evaluation harness works.
+# It is NOT a research dataset: the real, labeled dataset is introduced in Phase 14.
+{"event_id": "S01", "url": "https://micros0ft-login.xyz", "domain_age_days": 2, "label": "phishing"}
+{"event_id": "S02", "url": "http://192.168.1.10/login/verify", "label": "phishing"}
+{"event_id": "S03", "url": "https://paypa1-secure-account.top/verify", "domain_age_days": 5, "label": "phishing"}
+{"event_id": "S04", "url": "https://login.malicious-example.test/verify", "label": "phishing"}
+{"event_id": "S05", "url": "https://g00gle-account-verify.xyz/signin", "domain_age_days": 1, "label": "phishing"}
+{"event_id": "S06", "url": "https://amazon.com.security-check.xyz/update", "domain_age_days": 3, "label": "phishing"}
+{"event_id": "S07", "url": "https://paypal.com@evil-login.xyz/a", "domain_age_days": 4, "label": "phishing"}
+{"event_id": "S08", "url": "https://netf1ix-billing-update.click/login", "domain_age_days": 2, "label": "phishing"}
+{"event_id": "S09", "url": "https://www.wikipedia.org", "domain_age_days": 8000, "label": "benign"}
+{"event_id": "S10", "url": "https://github.com/features", "domain_age_days": 6000, "label": "benign"}
+{"event_id": "S11", "url": "https://www.microsoft.com/en-us", "domain_age_days": 9000, "label": "benign"}
+{"event_id": "S12", "url": "https://accounts.google.com/signin", "domain_age_days": 9000, "label": "benign"}
+{"event_id": "S13", "url": "https://example.com", "domain_age_days": 9000, "label": "benign"}
+{"event_id": "S14", "url": "https://www.python.org/downloads", "domain_age_days": 9000, "label": "benign"}
+{"event_id": "S15", "url": "https://docs.docker.com/get-started", "domain_age_days": 4000, "label": "benign"}
+{"event_id": "S16", "url": "https://news.ycombinator.com", "domain_age_days": 6000, "label": "benign"}
