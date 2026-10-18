@@ -1,6 +1,7 @@
 """Evaluate a decider over labeled events and report detection and cost metrics.
 
     docker compose exec api python -m app.evaluate app/data/eval/sample_events.jsonl --static
+    add --ai to evaluate the local AI instead of the baseline rules (slow: one model call per event)
     add --json for machine-readable output
 
 --static ignores downloaded feed data, so the numbers are reproducible (the static baseline).
@@ -14,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from app.ai import STATS, decide_ai
 from app.decision import Action, Decision, decide_baseline
 from app.fusion import fuse
 from app.runner import run_modules
@@ -24,6 +26,10 @@ BLOCKING = {Action.QUARANTINE, Action.BLOCK}
 
 def baseline_decider(event: SecurityEvent) -> Decision:
     return decide_baseline(fuse(event.event_id, run_modules(event)))
+
+
+def ai_decider(event: SecurityEvent) -> Decision:
+    return decide_ai(fuse(event.event_id, run_modules(event))).decision
 
 
 def load_rows(path: str) -> list[dict]:
@@ -86,6 +92,7 @@ def evaluate(rows: list[dict], decider: Callable[[SecurityEvent], Decision] = ba
         "any_alert": confusion(truth, [decision.recommended_action != Action.ALLOW for decision in decisions]),
         "actions": dict(sorted(Counter(decision.recommended_action.value for decision in decisions).items())),
         "escalation_rate": round(sum(decision.requires_more_analysis for decision in decisions) / len(rows), 3),
+        "fallbacks": sum(decision.decided_by == "baseline_fallback" for decision in decisions),
         "mean_ms": round(sum(milliseconds) / len(milliseconds), 2),
         "missed": [row["event_id"] for row, t, b in zip(rows, truth, blocked) if t and not b],
         "false_alarms": [row["event_id"] for row, t, b in zip(rows, truth, blocked) if b and not t],
@@ -95,23 +102,39 @@ def evaluate(rows: list[dict], decider: Callable[[SecurityEvent], Decision] = ba
 def print_report(result: dict) -> None:
     print(f"Events: {result['events']}  (phishing: {result['phishing']}, benign: {result['events'] - result['phishing']})")
     print(f"Actions: {result['actions']}")
-    print(f"Escalation rate (requires more analysis): {result['escalation_rate']}   Mean time per event: {result['mean_ms']} ms\n")
+    print(f"Escalation rate (requires more analysis): {result['escalation_rate']}   Mean time per event: {result['mean_ms']} ms")
+    if result["fallbacks"] or result.get("ai"):
+        print(f"Events where the AI failed and the baseline was used instead: {result['fallbacks']}")
+    print()
     columns = ["tp", "fp", "tn", "fn", "accuracy", "precision", "recall", "f1", "false_positive_rate", "false_negative_rate"]
     print(f"{'positive means':<28}" + "".join(f"{name[:9]:>10}" for name in columns))
     for label, key in (("QUARANTINE or BLOCK", "blocking"), ("anything but ALLOW", "any_alert")):
         print(f"{label:<28}" + "".join(f"{str(result[key][name]):>10}" for name in columns))
     print(f"\nPhishing not blocked: {', '.join(result['missed']) or 'none'}")
     print(f"Benign blocked:       {', '.join(result['false_alarms']) or 'none'}")
+    if result.get("ai"):
+        ai = result["ai"]
+        print(f"\nAI: {ai['calls']} calls, {ai['ok']} answered, {ai['fallbacks']} fell back, {ai['retries']} retries; "
+              f"mean {ai['mean_latency_ms']} ms per call; tokens in/out: {ai['prompt_tokens']}/{ai['output_tokens']}")
 
 
 def main() -> int:
     arguments = [argument for argument in sys.argv[1:] if not argument.startswith("--")]
     if len(arguments) != 1:
-        print("usage: python -m app.evaluate <events.jsonl> [--static] [--json]")
+        print("usage: python -m app.evaluate <events.jsonl> [--static] [--ai] [--json]")
         return 2
     if "--static" in sys.argv:
         os.environ["INTEL_ENABLED"] = "false"
-    result = evaluate(load_rows(arguments[0]))
+
+    use_ai = "--ai" in sys.argv
+    result = evaluate(load_rows(arguments[0]), ai_decider if use_ai else baseline_decider)
+    if use_ai:
+        calls = max(STATS["calls"], 1)
+        result["ai"] = {
+            "calls": STATS["calls"], "ok": STATS["ok"], "fallbacks": STATS["fallbacks"], "retries": STATS["retries"],
+            "mean_latency_ms": round(STATS["total_ms"] / calls, 1),
+            "prompt_tokens": STATS["prompt_tokens"], "output_tokens": STATS["output_tokens"],
+        }
     print(json.dumps(result, indent=2)) if "--json" in sys.argv else print_report(result)
     return 0
 

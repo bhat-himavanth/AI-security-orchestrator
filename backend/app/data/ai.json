@@ -1,0 +1,17 @@
+{
+  "model": "qwen2.5:3b",
+  "prompt_version": "decision-v2",
+  "base_url": "http://host.docker.internal:11434",
+  "timeout_seconds": 120,
+  "attempts": 2,
+  "keep_alive": "5m",
+  "options": {"temperature": 0, "seed": 42, "num_ctx": 2048, "num_predict": 320},
+  "max_reason_chars": 240,
+  "max_cited": 5,
+  "consistency": {
+    "CRITICAL": ["QUARANTINE", "BLOCK"],
+    "HIGH": ["REVIEW", "QUARANTINE", "BLOCK"],
+    "MEDIUM": ["ALERT", "REVIEW", "QUARANTINE"],
+    "LOW": ["ALLOW", "ALERT", "REVIEW"]
+  }
+}

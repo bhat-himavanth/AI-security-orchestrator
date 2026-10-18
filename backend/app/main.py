@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 
+from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
 from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.intel import store, update
@@ -13,7 +14,7 @@ from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.6.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.7.0")
 
 
 @app.get("/health")
@@ -65,6 +66,25 @@ def fuse_evidence(request: FuseRequest):
 @app.post("/decide/baseline", response_model=Decision)
 def decide_with_rules(fused: FusedEvidence):
     return decide_baseline(fused)
+
+
+@app.post("/decide/ai", response_model=AiOutcome)
+def decide_with_ai(fused: FusedEvidence):
+    return decide_ai(fused)
+
+
+@app.get("/ai/status")
+def ai_state():
+    return ai_status()
+
+
+@app.post("/ai/unload")
+def ai_unload():
+    try:
+        unload_model()
+    except AiError as error:
+        raise HTTPException(status_code=502, detail=f"Could not unload the model: {error.code}")
+    return {"status": "unloaded"}
 
 
 @app.get("/signals")

@@ -6,6 +6,10 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       - ABUSECH_AUTH_KEY=${ABUSECH_AUTH_KEY:-}
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./backend/app:/code/app
 
