@@ -32,6 +32,7 @@ flowchart TD
 | 4 | Final evidence schema 1.0 (signals, directions, provenance, contract test) | Implemented |
 | 5 | Evidence fusion (n8n orchestration, /fuse, unified object) | Implemented |
 | 6 | Baseline decision engine (rules.json) and evaluation harness | Implemented |
+| 6b | Fusion refinements: correlation rules, drop-one contributions | Implemented |
 | 7-15 | Local AI, adaptive routing, policy, privacy, audit, evaluation | Planned |
 
 ## Run locally
