@@ -33,7 +33,8 @@ flowchart TD
 | 5 | Evidence fusion (n8n orchestration, /fuse, unified object) | Implemented |
 | 6 | Baseline decision engine (rules.json) and evaluation harness | Implemented |
 | 6b | Fusion refinements: correlation rules, drop-one contributions | Implemented |
-| 7-15 | Local AI, adaptive routing, policy, privacy, audit, evaluation | Planned |
+| 7 | Local AI decision layer (Ollama): guarded, schema-forced, baseline fallback | Implemented |
+| 8-15 | Adaptive routing, policy, privacy, audit, AI security tests, evaluation | Planned |
 
 ## Run locally
 
