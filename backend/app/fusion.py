@@ -2,6 +2,11 @@
 
 Fusion normalizes and combines evidence. It does not decide anything: the baseline rules (Phase 6)
 and the AI (Phase 7) read this object and decide.
+
+Version 1.1 (Phase 6b) adds three things:
+  * the same signal reported twice by one module is counted once (protection for future modules),
+  * correlation rules (data/correlation.json) that lift the score when risk signals appear together,
+  * a drop-one contribution per risk signal, so every score can be explained with numbers.
 """
 from typing import Any
 
@@ -10,8 +15,9 @@ from pydantic import BaseModel, Field, model_validator
 from app.schemas import SCHEMA_VERSION, SEVERITY_RANK, Direction, Evidence, ModuleResult, Severity
 from app.security_modules.registry import REGISTRY
 from app.security_modules.utils import load_data
+from app.signals import SIGNALS
 
-FUSION_VERSION = "1.0"
+FUSION_VERSION = "1.1"
 EVENT_ID_PATTERN = r"^[A-Za-z0-9._:-]{1,64}$"  # same rule as SecurityEvent.event_id
 
 # Which module feeds which named risk feature.
@@ -51,6 +57,22 @@ class Conflict(BaseModel):
     risk: str
 
 
+class Correlation(BaseModel):
+    """A correlation rule that fired: risk signals that are stronger together than apart."""
+
+    id: str
+    signals: list[str]
+    risk: float
+    why: str
+
+
+class Contribution(BaseModel):
+    """How much the combined risk falls if one risk signal is removed (drop-one)."""
+
+    signal: str
+    delta: float
+
+
 class Coverage(BaseModel):
     expected: list[str]
     ok: list[str]
@@ -74,6 +96,8 @@ class FusedEvidence(BaseModel):
     risk_signals: list[str]
     benign_signals: list[str]
     gap_signals: list[str]
+    correlations: list[Correlation] = Field(default_factory=list)
+    contributions: list[Contribution] = Field(default_factory=list)
     conflicts: list[Conflict]
     coverage: Coverage
     modules: list[ModuleSummary]
@@ -107,8 +131,39 @@ def combine(values: list[float], method: str) -> float:
     return 1.0 - remaining
 
 
+def validate_correlation(config: dict) -> None:
+    """Fail loudly on a broken correlation file instead of scoring wrongly."""
+    seen = set()
+    for rule in config["rules"]:
+        if rule["id"] in seen:
+            raise ValueError(f"duplicate correlation rule id '{rule['id']}'")
+        seen.add(rule["id"])
+        if not rule["require"] or any(not group for group in rule["require"]):
+            raise ValueError(f"rule '{rule['id']}': every requirement group needs at least one signal")
+        for group in rule["require"]:
+            for signal in group:
+                if signal not in SIGNALS:
+                    raise ValueError(f"rule '{rule['id']}': unknown signal '{signal}'")
+                if SIGNALS[signal].direction != Direction.RISK:
+                    raise ValueError(f"rule '{rule['id']}': '{signal}' is not a risk signal")
+        if not 0.0 < rule["risk"] <= 1.0:
+            raise ValueError(f"rule '{rule['id']}': risk must be above 0 and at most 1")
+        used = {signal for group in rule["require"] for signal in group}
+        for signal, name in rule.get("min_severity", {}).items():
+            if signal not in used:
+                raise ValueError(f"rule '{rule['id']}': min_severity names '{signal}', which the rule does not use")
+            if name not in [level.value for level in Severity]:
+                raise ValueError(f"rule '{rule['id']}': unknown severity '{name}'")
+
+
 def _risk_values(items: list[Evidence], weights: dict[str, float]) -> list[float]:
-    return [weights[item.severity.value] * item.confidence for item in items if item.direction == Direction.RISK]
+    """Risk values of one module. The same signal reported twice counts once (the stronger one)."""
+    strongest: dict[str, float] = {}
+    for item in items:
+        if item.direction == Direction.RISK:
+            value = weights[item.severity.value] * item.confidence
+            strongest[item.signal] = max(value, strongest.get(item.signal, 0.0))
+    return [strongest[signal] for signal in sorted(strongest)]
 
 
 def _first_data(items: list[Evidence], key: str) -> Any:
@@ -128,8 +183,42 @@ def _ordered_signals(items: list[Evidence], direction: Direction) -> list[str]:
     return ordered
 
 
-def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None) -> FusedEvidence:
+def _fired(rules: dict, present: dict[str, int]) -> list[dict]:
+    """Correlation rules whose requirements are all met.
+
+    Every group needs at least one present signal. A rule may also demand a minimum severity for a
+    signal, so a weak brand match does not trigger a rule that was written for a strong one.
+    """
+    if not rules.get("enabled", True):
+        return []
+    fired = []
+    for rule in rules["rules"]:
+        minimum = {signal: SEVERITY_RANK[Severity(name)] for signal, name in rule.get("min_severity", {}).items()}
+        counts = lambda signal: signal in present and present[signal] >= minimum.get(signal, 0)
+        if all(any(counts(signal) for signal in group) for group in rule["require"]):
+            fired.append(rule)
+    return fired
+
+
+def _score(by_module: dict[str, list[Evidence]], weights: dict, method: str, rules: dict):
+    """Per-module scores, fired correlation rules and the combined risk for one set of evidence."""
+    module_scores = {name: combine(_risk_values(items, weights), method) for name, items in by_module.items()}
+    present: dict[str, int] = {}
+    for items in by_module.values():
+        for item in items:
+            if item.direction == Direction.RISK:
+                present[item.signal] = max(present.get(item.signal, 0), SEVERITY_RANK[item.severity])
+    fired = _fired(rules, present)
+    # Overlapping rules describe the same situation, so only the strongest one counts.
+    correlation = max((rule["risk"] for rule in fired), default=0.0)
+    combined = combine(list(module_scores.values()) + ([correlation] if correlation else []), method)
+    return module_scores, fired, correlation, combined
+
+
+def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None, correlation: dict | None = None) -> FusedEvidence:
     config = config or load_data("fusion.json")
+    rules = correlation if correlation is not None else load_data("correlation.json")
+    validate_correlation(rules)
     method = config["method"]
     weights = config["severity_weight"]
     results = sorted(results, key=lambda result: result.module)
@@ -143,20 +232,20 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None)
     failed = sorted(result.module for result in results if result.status != "ok")
     missing = sorted(name for name in expected if name not in {result.module for result in results})
 
-    # per-module summaries and named risk features
+    # scores: module scores, correlation rules and the combined risk
+    module_scores, fired, correlation_risk, combined = _score(by_module, weights, method, rules)
+
+    # per-module summaries
     summaries = []
-    module_scores: dict[str, float] = {}
     for result in results:
         evidence = result.evidence if result.status == "ok" else []
-        score = combine(_risk_values(evidence, weights), method)
-        module_scores[result.module] = score
         top = max((item.severity for item in evidence), key=lambda s: SEVERITY_RANK[s], default=Severity.INFO)
         count = lambda direction: sum(1 for item in evidence if item.direction == direction)
         summaries.append(
             ModuleSummary(
                 module=result.module,
                 status=result.status,
-                risk_score=round(score, 3),
+                risk_score=round(module_scores.get(result.module, 0.0), 3),
                 max_severity=top,
                 risk=count(Direction.RISK),
                 benign=count(Direction.BENIGN),
@@ -164,11 +253,18 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None)
                 neutral=count(Direction.NEUTRAL),
             )
         )
-    combined = combine(list(module_scores.values()), method)
 
     risk_signals = _ordered_signals(items, Direction.RISK)
     benign_signals = _ordered_signals(items, Direction.BENIGN)
     gap_signals = _ordered_signals(items, Direction.GAP)
+
+    # drop-one contributions: recompute the combined risk without each risk signal
+    contributions = []
+    for signal in risk_signals:
+        reduced = {name: [i for i in evidence if i.signal != signal] for name, evidence in by_module.items()}
+        without = _score(reduced, weights, method, rules)[3]
+        contributions.append(Contribution(signal=signal, delta=round(combined - without, 3)))
+    contributions.sort(key=lambda c: (-c.delta, c.signal))
 
     # conflicts: strong benign evidence next to serious risk evidence
     rule = config["conflict"]
@@ -179,23 +275,24 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None)
 
     # uncertainty: missing, stale or conflicting information
     settings = config["uncertainty"]
-    contributions = [settings["gap_weights"].get(signal, settings["default_gap"]) for signal in gap_signals]
-    contributions += [settings["module_failed"]] * len(failed)
-    contributions += [settings["module_missing"]] * len(missing)
-    contributions += [settings["conflict"]] * min(len(conflicts), 2)
-    uncertainty = combine(contributions, "noisy_or")
+    uncertainty_parts = [settings["gap_weights"].get(signal, settings["default_gap"]) for signal in gap_signals]
+    uncertainty_parts += [settings["module_failed"]] * len(failed)
+    uncertainty_parts += [settings["module_missing"]] * len(missing)
+    uncertainty_parts += [settings["conflict"]] * min(len(conflicts), 2)
+    uncertainty = combine(uncertainty_parts, "noisy_or")
 
     reputation = _first_data(by_module.get("reputation", []), "reputation") or "unavailable"
     brand = next((i for i in by_module.get("typosquatting", []) if i.signal == "brand.impersonation"), None)
     features = {
         "url_risk": 0.0, "domain_risk": 0.0, "impersonation_risk": 0.0, "reputation_risk": 0.0,
         "combined_risk": round(combined, 3),
+        "correlation_risk": round(correlation_risk, 3),
         "reputation": reputation,
         "domain_age_days": _first_data(by_module.get("domain_analyzer", []), "domain_age_days"),
         "suspicious_tld": "domain.suspicious_tld" in risk_signals,
-        "impersonated_brand": brand.evidence["reference"] if brand else None,
-        "impersonation_technique": brand.evidence["technique"] if brand else None,
-        "impersonation_similarity": brand.evidence["similarity"] if brand else None,
+        "impersonated_brand": brand.evidence.get("reference") if brand else None,
+        "impersonation_technique": brand.evidence.get("technique") if brand else None,
+        "impersonation_similarity": brand.evidence.get("similarity") if brand else None,
         "threat_feeds_stale": "rep.feeds_stale" in gap_signals,
     }
     for module_name, feature in MODULE_FEATURES.items():
@@ -210,6 +307,11 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None)
         risk_signals=risk_signals,
         benign_signals=benign_signals,
         gap_signals=gap_signals,
+        correlations=[
+            Correlation(id=r["id"], signals=sorted({s for g in r["require"] for s in g if s in risk_signals}), risk=r["risk"], why=r["why"])
+            for r in sorted(fired, key=lambda r: (-r["risk"], r["id"]))
+        ],
+        contributions=contributions,
         conflicts=conflicts,
         coverage=Coverage(expected=expected, ok=ok, failed=failed, missing=missing),
         modules=summaries,

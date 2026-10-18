@@ -1,0 +1,32 @@
+{
+  "enabled": true,
+  "note": "Heuristic interaction rules, not literature-derived. Switch 'enabled' to false to measure their effect (Phase 14 ablation).",
+  "rules": [
+    {
+      "id": "new_domain_impersonation",
+      "require": [["brand.impersonation"], ["domain.age_recent", "domain.age_new"]],
+      "min_severity": {"brand.impersonation": "HIGH"},
+      "risk": 0.5,
+      "why": "A brand look-alike on a freshly registered domain is a classic phishing setup."
+    },
+    {
+      "id": "impersonation_credential_lure",
+      "require": [["brand.impersonation"], ["url.credential_word", "url.credential_words"]],
+      "min_severity": {"brand.impersonation": "HIGH"},
+      "risk": 0.4,
+      "why": "A brand look-alike whose link also asks for credentials."
+    },
+    {
+      "id": "new_domain_credential_lure",
+      "require": [["domain.age_recent", "domain.age_new"], ["url.credential_word", "url.credential_words"]],
+      "risk": 0.3,
+      "why": "A freshly registered domain with credential-related words in the link."
+    },
+    {
+      "id": "insecure_credential_lure",
+      "require": [["url.not_https"], ["url.credential_word", "url.credential_words"]],
+      "risk": 0.3,
+      "why": "A credential-related link that is not even encrypted."
+    }
+  ]
+}

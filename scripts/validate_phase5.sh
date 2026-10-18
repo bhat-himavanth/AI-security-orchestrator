@@ -46,7 +46,7 @@ echo "--- the unified object"
 out=$(analyze EVT-P5B "$B")
 fused=$(jq -c '.fused' <<< "$out")
 test_json "/analyze returns a fused object next to the module results" "$out" \
-  '.fused.fusion_version == "1.0" and (.module_results | length) == 4 and .fused.method == "noisy_or"'
+  '.fused.fusion_version == "1.1" and (.module_results | length) == 4 and .fused.method == "noisy_or"'
 test_json "Fused object has scores, features, signals, conflicts, coverage and evidence references" "$fused" \
   'has("scores") and has("features") and has("risk_signals") and has("gap_signals") and has("conflicts") and has("coverage") and (.evidence | length) > 0'
 test_json "No URL appears anywhere in the fused object" "$fused" '[.. | strings | select(contains("://"))] | length == 0'

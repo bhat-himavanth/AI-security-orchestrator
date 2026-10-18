@@ -9,7 +9,7 @@ import sys
 
 from pydantic import ValidationError
 
-from app.fusion import FuseRequest, fuse
+from app.fusion import FuseRequest, fuse, validate_correlation
 from app.runner import run_modules
 from app.schemas import Direction, Evidence, ModuleResult, SecurityEvent, Severity
 from app.signals import SIGNALS
@@ -53,8 +53,10 @@ def main() -> int:
     url_risk = 0.15 * 0.5
     domain_risk = 1 - (1 - 0.35 * 0.6) * (1 - 0.7 * 0.91)
     brand_risk = 0.7 * 0.95
-    expected = 1 - (1 - url_risk) * (1 - domain_risk) * (1 - brand_risk)
-    check("combined risk follows the noisy-OR formula", abs(fused.scores.combined_risk - expected) < 0.002)
+    modules_only = 1 - (1 - url_risk) * (1 - domain_risk) * (1 - brand_risk)
+    expected = 1 - (1 - modules_only) * (1 - 0.5)  # plus the strongest correlation rule (0.5)
+    check("combined risk follows the noisy-OR formula, including the correlation term",
+          abs(fused.scores.combined_risk - expected) < 0.002)
     check("module scores are exposed as named features",
           abs(fused.features["domain_risk"] - domain_risk) < 0.002 and abs(fused.features["impersonation_risk"] - brand_risk) < 0.002)
     maximum = fuse(event_id, results, config={**json.load(open("app/data/fusion.json")), "method": "max"})
@@ -106,6 +108,75 @@ def main() -> int:
         result("reputation", [make_item("EVT-Y", "reputation", "rep.malicious_url", Severity.CRITICAL, 0.99)]),
     ])
     check("weak benign evidence is not a conflict", weak.conflicts == [])
+
+    print("--- correlation rules (6b)")
+    rules = json.load(open("app/data/correlation.json"))
+    check("rules fire when risk signals appear together",
+          {c.id for c in fused.correlations} == {"new_domain_impersonation", "impersonation_credential_lure", "new_domain_credential_lure"})
+    check("overlapping rules count once: only the strongest is used", fused.features["correlation_risk"] == 0.5)
+    lone = fuse("EVT-L", [result("typosquatting", [make_item("EVT-L", "typosquatting", "brand.impersonation", Severity.HIGH, 0.9)])])
+    check("a rule needs every requirement group, one signal alone does not fire it", lone.correlations == [])
+    check("a clean event fires no rule", clean.correlations == [] and clean.features["correlation_risk"] == 0.0)
+    off = fuse(event_id, results, correlation={**rules, "enabled": False})
+    check("'enabled': false switches correlation off and restores the module-only score",
+          off.correlations == [] and abs(off.scores.combined_risk - modules_only) < 0.002)
+
+    def rejected_rules(**changes) -> bool:
+        broken = {"enabled": True, "rules": [{**rules["rules"][0], **changes}]}
+        try:
+            validate_correlation(broken)
+        except ValueError:
+            return True
+        return False
+
+    check("a rule with an unknown signal is rejected", rejected_rules(require=[["brand.invented"]]))
+    check("a rule built on a benign signal is rejected", rejected_rules(require=[["brand.official_domain"]]))
+    check("an empty requirement group is rejected", rejected_rules(require=[["brand.impersonation"], []]))
+    check("a risk of 0 or less is rejected", rejected_rules(risk=0))
+    twice = {"enabled": True, "rules": [rules["rules"][0], rules["rules"][0]]}
+    try:
+        validate_correlation(twice)
+        duplicate_rejected = False
+    except ValueError:
+        duplicate_rejected = True
+    check("a duplicate rule id is rejected", duplicate_rejected)
+    check("a min_severity for a signal the rule does not use is rejected", rejected_rules(min_severity={"url.long": "HIGH"}))
+    check("an unknown severity name in min_severity is rejected", rejected_rules(min_severity={"brand.impersonation": "HUGE"}))
+
+    def brand_and_new_domain(brand_severity: Severity):
+        return fuse("EVT-W", [
+            result("typosquatting", [make_item("EVT-W", "typosquatting", "brand.impersonation", brand_severity, 0.95)]),
+            result("domain_analyzer", [make_item("EVT-W", "domain_analyzer", "domain.age_recent", Severity.HIGH, 0.91)]),
+        ])
+
+    check("a weak (MEDIUM) brand match does not trigger the brand rules", brand_and_new_domain(Severity.MEDIUM).correlations == [])
+    check("a strong (HIGH) brand match triggers new_domain_impersonation",
+          [c.id for c in brand_and_new_domain(Severity.HIGH).correlations] == ["new_domain_impersonation"])
+
+    print("--- drop-one contributions (6b)")
+    names = [c.signal for c in fused.contributions]
+    deltas = [c.delta for c in fused.contributions]
+    check("every risk signal has a contribution, strongest first",
+          set(names) == set(fused.risk_signals) and deltas == sorted(deltas, reverse=True))
+    check("contributions are never negative and never exceed the combined risk",
+          all(0 <= d <= fused.scores.combined_risk for d in deltas))
+    single = fuse("EVT-S", [result("url_analyzer", [make_item("EVT-S", "url_analyzer", "url.not_https", Severity.MEDIUM, 0.6)])])
+    check("the only risk signal explains the whole score",
+          [c.signal for c in single.contributions] == ["url.not_https"] and single.contributions[0].delta == single.scores.combined_risk)
+    check("the strongest contributor in the uncertain scenario is the brand look-alike", fused.contributions[0].signal == "brand.impersonation")
+
+    print("--- repeated signals (6b)")
+    doubled = fuse("EVT-D", [result("url_analyzer", [
+        make_item("EVT-D", "url_analyzer", "url.long", Severity.MEDIUM, 0.6),
+        make_item("EVT-D", "url_analyzer", "url.long", Severity.MEDIUM, 0.9),
+    ])])
+    check("the same signal reported twice by one module counts once, at its stronger value",
+          abs(doubled.scores.combined_risk - 0.35 * 0.9) < 0.002 and doubled.risk_signals == ["url.long"])
+    check("both pieces of evidence are still listed", len(doubled.evidence) == 2)
+    shared = [signal for signal in SIGNALS.values() if signal.module == "any"]
+    check("signals shared by several modules can never be risk signals, so modules cannot double count risk",
+          all(signal.direction != Direction.RISK for signal in shared))
+    check("the fused object reports version 1.1", fused.fusion_version == "1.1")
 
     print("--- determinism and privacy")
     shuffled = list(results)
