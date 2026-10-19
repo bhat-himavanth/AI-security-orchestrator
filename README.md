@@ -34,7 +34,8 @@ flowchart TD
 | 6 | Baseline decision engine (rules.json) and evaluation harness | Implemented |
 | 6b | Fusion refinements: correlation rules, drop-one contributions | Implemented |
 | 7 | Local AI decision layer (Ollama): guarded, schema-forced, baseline fallback | Implemented |
-| 8-15 | Adaptive routing, policy, privacy, audit, AI security tests, evaluation | Planned |
+| 8 | Adaptive routing: rules decide when decisive, AI only when needed; modes, statistics | Implemented |
+| 9-15 | Policy, privacy, audit, AI security tests, evaluation, extras | Planned |
 
 ## Run locally
 

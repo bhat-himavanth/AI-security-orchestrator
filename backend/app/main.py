@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 
+from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
 from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
 from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
@@ -14,7 +15,7 @@ from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.7.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.8.0")
 
 
 @app.get("/health")
@@ -85,6 +86,35 @@ def ai_unload():
     except AiError as error:
         raise HTTPException(status_code=502, detail=f"Could not unload the model: {error.code}")
     return {"status": "unloaded"}
+
+
+@app.post("/decide/adaptive", response_model=AdaptiveOutcome)
+def decide_with_routing(fused: FusedEvidence, mode: Mode | None = None):
+    return decide_adaptive(fused, mode)
+
+
+@app.post("/analyze/adaptive")
+def analyze_with_routing(event: SecurityEvent, mode: Mode | None = None):
+    started = time.perf_counter()
+    results, fused, outcome = analyze_adaptive(event, mode)
+    return {
+        "event_id": event.event_id,
+        "module_results": results,
+        "fused": fused,
+        "outcome": outcome,
+        "processing_time_ms": round((time.perf_counter() - started) * 1000, 3),
+    }
+
+
+@app.get("/adaptive/stats")
+def adaptive_stats():
+    return stats_report()
+
+
+@app.post("/adaptive/stats/reset")
+def adaptive_stats_reset():
+    reset_stats()
+    return {"status": "reset"}
 
 
 @app.get("/signals")

@@ -2,6 +2,7 @@
 
     docker compose exec api python -m app.evaluate app/data/eval/sample_events.jsonl --static
     add --ai to evaluate the local AI instead of the baseline rules (slow: one model call per event)
+    add --adaptive (or --mode=adaptive|baseline_only|ai_always) to evaluate the routed pipeline
     add --json for machine-readable output
 
 --static ignores downloaded feed data, so the numbers are reproducible (the static baseline).
@@ -15,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from app.adaptive import analyze_adaptive, reset_stats, stats_report
 from app.ai import STATS, decide_ai
 from app.decision import Action, Decision, decide_baseline
 from app.fusion import fuse
@@ -30,6 +32,13 @@ def baseline_decider(event: SecurityEvent) -> Decision:
 
 def ai_decider(event: SecurityEvent) -> Decision:
     return decide_ai(fuse(event.event_id, run_modules(event))).decision
+
+
+def adaptive_decider(mode: str = "adaptive", ai_client=None) -> Callable[[SecurityEvent], Decision]:
+    def decide(event: SecurityEvent) -> Decision:
+        return analyze_adaptive(event, mode, ai_client=ai_client)[2].decision
+
+    return decide
 
 
 def load_rows(path: str) -> list[dict]:
@@ -116,6 +125,10 @@ def print_report(result: dict) -> None:
         ai = result["ai"]
         print(f"\nAI: {ai['calls']} calls, {ai['ok']} answered, {ai['fallbacks']} fell back, {ai['retries']} retries; "
               f"mean {ai['mean_latency_ms']} ms per call; tokens in/out: {ai['prompt_tokens']}/{ai['output_tokens']}")
+    if result.get("adaptive"):
+        routed = result["adaptive"]
+        print(f"Routing: {routed['by_route']}; the AI was called for {routed['ai_calls']} of {routed['events']} events "
+              f"and avoided for {routed['ai_avoided']} (about {routed['estimated_ai_ms_saved']} ms of model time saved)")
 
 
 def main() -> int:
@@ -127,14 +140,23 @@ def main() -> int:
         os.environ["INTEL_ENABLED"] = "false"
 
     use_ai = "--ai" in sys.argv
-    result = evaluate(load_rows(arguments[0]), ai_decider if use_ai else baseline_decider)
-    if use_ai:
+    mode = next((argument.split("=", 1)[1] for argument in sys.argv[1:] if argument.startswith("--mode=")), None)
+    use_adaptive = mode is not None or "--adaptive" in sys.argv
+    if use_adaptive:
+        reset_stats()
+        decider = adaptive_decider(mode or "adaptive")
+    else:
+        decider = ai_decider if use_ai else baseline_decider
+    result = evaluate(load_rows(arguments[0]), decider)
+    if use_ai or use_adaptive:
         calls = max(STATS["calls"], 1)
         result["ai"] = {
             "calls": STATS["calls"], "ok": STATS["ok"], "fallbacks": STATS["fallbacks"], "retries": STATS["retries"],
             "mean_latency_ms": round(STATS["total_ms"] / calls, 1),
             "prompt_tokens": STATS["prompt_tokens"], "output_tokens": STATS["output_tokens"],
         }
+    if use_adaptive:
+        result["adaptive"] = stats_report()
     print(json.dumps(result, indent=2)) if "--json" in sys.argv else print_report(result)
     return 0
 
