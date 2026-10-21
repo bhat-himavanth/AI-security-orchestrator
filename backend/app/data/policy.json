@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "note": "The AI and the rules recommend; this policy decides what is allowed to happen. Thresholds are heuristics chosen by reasoning, not tuned on data. Phase 14 measures them.",
+  "mode": "semi_auto",
+  "modes": {
+    "advisory": {"automatic": ["ALLOW", "ALERT", "REVIEW"]},
+    "semi_auto": {"automatic": ["ALLOW", "ALERT", "REVIEW", "QUARANTINE"], "automatic_if_certain": ["BLOCK"]},
+    "auto": {"automatic": ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"]}
+  },
+  "certain_when": {"baseline.rules_fired": {"contains": "known_malicious"}},
+  "actions": {
+    "ALLOW": {"reversible": true, "disruptive": false},
+    "ALERT": {"reversible": true, "disruptive": false},
+    "REVIEW": {"reversible": true, "disruptive": false},
+    "QUARANTINE": {"reversible": true, "disruptive": true},
+    "BLOCK": {"reversible": false, "disruptive": true}
+  },
+  "circuit_breaker": {
+    "max_disruptive_per_window": 20,
+    "window_seconds": 3600,
+    "why": "Too many automatic quarantines or blocks in one hour. This one waits for approval, in case a bad feed or rule is causing false alarms."
+  },
+  "rules": [
+    {
+      "id": "ai_cannot_block_alone",
+      "when": {"decision.recommended_action": {"eq": "BLOCK"}},
+      "unless": {"baseline.rules_fired": {"contains": "known_malicious"}},
+      "set_action": "QUARANTINE",
+      "why": "BLOCK is hard to undo, so it needs rule-based certainty. Without it the action is limited to QUARANTINE, which can be released."
+    },
+    {
+      "id": "low_confidence_disruptive",
+      "when": {
+        "decision.recommended_action": {"in": ["QUARANTINE", "BLOCK"]},
+        "decision.confidence": {"lt": 0.5}
+      },
+      "set_action": "REVIEW",
+      "queue": "analyst_review",
+      "why": "Confidence is below 0.5, so a person decides before anything disruptive happens."
+    },
+    {
+      "id": "low_confidence_allow",
+      "when": {
+        "decision.recommended_action": {"eq": "ALLOW"},
+        "decision.confidence": {"lt": 0.5}
+      },
+      "set_action": "ALERT",
+      "why": "An unsure ALLOW is never silent. It is raised as an alert."
+    },
+    {
+      "id": "degraded_decision",
+      "when": {"decision.decided_by": {"eq": "baseline_fallback"}},
+      "note": "ai_unavailable_baseline_used",
+      "why": "The AI could not answer, so the baseline decision stands."
+    }
+  ]
+}

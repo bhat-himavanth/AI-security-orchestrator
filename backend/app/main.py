@@ -10,12 +10,24 @@ from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.intel import store, update
 from app.intel.paths import intel_enabled
+from app.policy import (
+    GovernedOutcome,
+    PolicyDecision,
+    PolicyMode,
+    PolicyRequest,
+    analyze_governed,
+    decide_governed,
+    evaluate_policy,
+    policy_summary,
+    reset_state,
+)
+from app.policy import stats_report as policy_stats_report
 from app.runner import run_modules
 from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.8.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.9.0")
 
 
 @app.get("/health")
@@ -114,6 +126,45 @@ def adaptive_stats():
 @app.post("/adaptive/stats/reset")
 def adaptive_stats_reset():
     reset_stats()
+    return {"status": "reset"}
+
+
+@app.post("/policy/evaluate", response_model=PolicyDecision)
+def policy_check(request: PolicyRequest, policy_mode: PolicyMode | None = None):
+    return evaluate_policy(request.decision, request.baseline, request.route, policy_mode)
+
+
+@app.post("/decide/governed", response_model=GovernedOutcome)
+def decide_with_policy(fused: FusedEvidence, mode: Mode | None = None, policy_mode: PolicyMode | None = None):
+    return decide_governed(fused, mode, policy_mode)
+
+
+@app.post("/analyze/governed")
+def analyze_with_policy(event: SecurityEvent, mode: Mode | None = None, policy_mode: PolicyMode | None = None):
+    started = time.perf_counter()
+    results, fused, governed = analyze_governed(event, mode, policy_mode)
+    return {
+        "event_id": event.event_id,
+        "module_results": results,
+        "fused": fused,
+        "governed": governed,
+        "processing_time_ms": round((time.perf_counter() - started) * 1000, 3),
+    }
+
+
+@app.get("/policy")
+def policy_info():
+    return policy_summary()
+
+
+@app.get("/policy/stats")
+def policy_stats():
+    return policy_stats_report()
+
+
+@app.post("/policy/stats/reset")
+def policy_stats_reset():
+    reset_state()
     return {"status": "reset"}
 
 

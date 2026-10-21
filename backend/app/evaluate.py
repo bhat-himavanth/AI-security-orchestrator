@@ -3,6 +3,7 @@
     docker compose exec api python -m app.evaluate app/data/eval/sample_events.jsonl --static
     add --ai to evaluate the local AI instead of the baseline rules (slow: one model call per event)
     add --adaptive (or --mode=adaptive|baseline_only|ai_always) to evaluate the routed pipeline
+    add --governed (or --policy=advisory|semi_auto|auto) to apply the policy engine on top and count approvals
     add --json for machine-readable output
 
 --static ignores downloaded feed data, so the numbers are reproducible (the static baseline).
@@ -20,6 +21,9 @@ from app.adaptive import analyze_adaptive, reset_stats, stats_report
 from app.ai import STATS, decide_ai
 from app.decision import Action, Decision, decide_baseline
 from app.fusion import fuse
+from app.policy import analyze_governed
+from app.policy import reset_state as reset_policy
+from app.policy import stats_report as policy_stats
 from app.runner import run_modules
 from app.schemas import SecurityEvent
 
@@ -37,6 +41,15 @@ def ai_decider(event: SecurityEvent) -> Decision:
 def adaptive_decider(mode: str = "adaptive", ai_client=None) -> Callable[[SecurityEvent], Decision]:
     def decide(event: SecurityEvent) -> Decision:
         return analyze_adaptive(event, mode, ai_client=ai_client)[2].decision
+
+    return decide
+
+
+def governed_decider(mode: str = "adaptive", policy_mode=None, ai_client=None) -> Callable[[SecurityEvent], Decision]:
+    """The decision after the policy: its action is the final action, which may differ from the recommendation."""
+    def decide(event: SecurityEvent) -> Decision:
+        governed = analyze_governed(event, mode, policy_mode, ai_client)[2]
+        return governed.outcome.decision.model_copy(update={"recommended_action": governed.policy.final_action})
 
     return decide
 
@@ -129,6 +142,10 @@ def print_report(result: dict) -> None:
         routed = result["adaptive"]
         print(f"Routing: {routed['by_route']}; the AI was called for {routed['ai_calls']} of {routed['events']} events "
               f"and avoided for {routed['ai_avoided']} (about {routed['estimated_ai_ms_saved']} ms of model time saved)")
+    if result.get("policy"):
+        governed = result["policy"]
+        print(f"Policy: {governed['evaluated']} evaluated, {governed['changed']} changed, "
+              f"{governed['pending_approval']} waiting for approval ({governed['pending_approval_rate']}); rules fired: {governed['by_rule']}")
 
 
 def main() -> int:
@@ -141,10 +158,13 @@ def main() -> int:
 
     use_ai = "--ai" in sys.argv
     mode = next((argument.split("=", 1)[1] for argument in sys.argv[1:] if argument.startswith("--mode=")), None)
-    use_adaptive = mode is not None or "--adaptive" in sys.argv
+    policy_mode = next((argument.split("=", 1)[1] for argument in sys.argv[1:] if argument.startswith("--policy=")), None)
+    use_governed = "--governed" in sys.argv or policy_mode is not None
+    use_adaptive = use_governed or mode is not None or "--adaptive" in sys.argv
     if use_adaptive:
         reset_stats()
-        decider = adaptive_decider(mode or "adaptive")
+        reset_policy()
+        decider = governed_decider(mode or "adaptive", policy_mode) if use_governed else adaptive_decider(mode or "adaptive")
     else:
         decider = ai_decider if use_ai else baseline_decider
     result = evaluate(load_rows(arguments[0]), decider)
@@ -157,6 +177,8 @@ def main() -> int:
         }
     if use_adaptive:
         result["adaptive"] = stats_report()
+    if use_governed:
+        result["policy"] = policy_stats()
     print(json.dumps(result, indent=2)) if "--json" in sys.argv else print_report(result)
     return 0
 
