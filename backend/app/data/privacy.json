@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "note": "What may leave each part of the system. Identifiers are replaced by keyed hashes (HMAC-SHA256), never by plain hashes: plain hashes of domains can be reversed by trying a list of known domains. Thresholds are design choices, not tuned on data.",
+  "profile": "pseudonymous",
+  "hash": {"length_hex": 16},
+  "key": {"min_env_length": 32},
+  "time_granularity": "day",
+  "age_buckets": [
+    {"id": "lt_7d", "below": 7},
+    {"id": "lt_30d", "below": 30},
+    {"id": "lt_365d", "below": 365},
+    {"id": "gte_365d"}
+  ],
+  "sensitive": {"min_value_length": 4},
+  "zones": {
+    "ingest": {"holds": "the raw event as received (URL, payload, event id)", "scannable": false},
+    "modules": {"holds": "module results: the host and domain appear in the evidence, because the analyst needs them. Returned to the caller only, never sent anywhere else", "scannable": false},
+    "fusion": {"holds": "the fused evidence: scores, signal names, evidence ids (which contain the event id). No host, domain or URL", "scannable": true, "allow": ["event_id"]},
+    "ai_view": {"holds": "what the local model sees: numbers, signal names, short ids e1, e2. No event id, no host, no URL", "scannable": true, "allow": []},
+    "decision": {"holds": "decisions, route and policy outcome. They carry the event id and short reasons, no host and no URL", "scannable": true, "allow": ["event_id"]},
+    "export": {"holds": "the pseudonymous record that may be stored or shared: keyed hashes, coarse buckets, fixed vocabulary. No event id, no host, no URL", "scannable": true, "allow": []}
+  }
+}

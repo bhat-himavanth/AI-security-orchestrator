@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 from datetime import datetime, timezone
@@ -22,12 +23,26 @@ from app.policy import (
     reset_state,
 )
 from app.policy import stats_report as policy_stats_report
+from app.privacy import (
+    PrivacyError,
+    PrivacyExport,
+    RedactRequest,
+    ScanRequest,
+    ai_view,
+    export_event,
+    install_log_redaction,
+    privacy_summary,
+    redact_text,
+    scan_zone,
+)
+from app.privacy import reset_stats as privacy_reset_stats
 from app.runner import run_modules
 from app.schemas import Evidence, ModuleResult, SecurityEvent
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.9.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.10.0")
+install_log_redaction()
 
 
 @app.get("/health")
@@ -165,6 +180,49 @@ def policy_stats():
 @app.post("/policy/stats/reset")
 def policy_stats_reset():
     reset_state()
+    return {"status": "reset"}
+
+
+@app.get("/privacy")
+def privacy_info():
+    return privacy_summary()
+
+
+@app.post("/analyze/export", response_model=PrivacyExport)
+def analyze_export(event: SecurityEvent, mode: Mode | None = None, policy_mode: PolicyMode | None = None):
+    """Run the whole pipeline and return only the pseudonymous record. Fails closed if the privacy scan finds anything."""
+    _, fused, governed = analyze_governed(event, mode, policy_mode)
+    try:
+        return export_event(event, fused, governed)
+    except PrivacyError:
+        raise HTTPException(status_code=500, detail="export blocked by the privacy check")
+
+
+@app.post("/privacy/scan")
+def privacy_scan(request: ScanRequest):
+    """Check any JSON against an event and a zone. Reports where something leaked, never what."""
+    try:
+        return scan_zone(request.event, request.data, request.zone)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+
+@app.post("/privacy/ai-view")
+def privacy_ai_view(event: SecurityEvent):
+    """What the local model would be shown for this event. No model is called."""
+    return ai_view(event)
+
+
+@app.post("/privacy/redact")
+def privacy_redact(request: RedactRequest):
+    """Self-test of log redaction: the text is logged on purpose, through the real log handlers, and returned redacted."""
+    logging.getLogger("uvicorn.error").info("redaction self-test: %s", request.text)
+    return {"redacted": redact_text(request.text)}
+
+
+@app.post("/privacy/stats/reset")
+def privacy_stats_reset():
+    privacy_reset_stats()
     return {"status": "reset"}
 
 

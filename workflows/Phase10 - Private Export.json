@@ -1,0 +1,75 @@
+{
+  "name": "Phase10 - Private Export",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "security-event-private",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "684a9c57-e0b9-4ecc-8b33-5a6db7775b7f",
+      "name": "Webhook",
+      "webhookId": "7e46d1e4-fa2f-411b-99ec-2864548c0840"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/analyze/export",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 400000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "812f535c-cb65-4632-9ea6-e0edf41e641c",
+      "name": "Private export"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Private export",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "594d153e-94ed-48ab-9f80-0a4c086e6624",
+  "meta": {
+    "instanceId": "7771227b7986d7506312e24e9bdf350578f3b2286e344fc3ec4e51a555599ba8"
+  },
+  "nodeGroups": [],
+  "id": "ug0mBXAZpw4asIpq",
+  "tags": []
+}

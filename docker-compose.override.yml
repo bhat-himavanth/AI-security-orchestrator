@@ -1,0 +1,11 @@
+# Privacy hardening for n8n (Phase 10): keep no execution data, because the event payloads contain URLs.
+# Merged automatically with the main compose file. Delete this file to go back to n8n's defaults.
+services:
+  n8n:
+    environment:
+      - EXECUTIONS_DATA_SAVE_ON_SUCCESS=none
+      - EXECUTIONS_DATA_SAVE_ON_ERROR=none
+      - EXECUTIONS_DATA_SAVE_ON_PROGRESS=false
+      - EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=24
