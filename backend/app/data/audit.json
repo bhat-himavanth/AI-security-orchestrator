@@ -1,0 +1,16 @@
+{
+  "version": "1.0",
+  "note": "Settings of the audit database. Only pseudonymous export records are stored. Thresholds are design choices, not tuned on data.",
+  "approvals": {
+    "ttl_hours": 72,
+    "decisions": {
+      "approval": ["approve", "reject"],
+      "analyst_review": ["phishing", "benign"]
+    }
+  },
+  "cache": {"mode": "annotate", "ttl_days": 30, "analyst_ttl_days": 365},
+  "executor": {"type": "simulated", "url": "", "timeout_seconds": 10},
+  "actions": {"execute": ["ALERT", "QUARANTINE", "BLOCK"]},
+  "payload": {"max_string_length": 200, "note_max_length": 200},
+  "auth": {"header": "X-Audit-Token"}
+}

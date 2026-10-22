@@ -37,7 +37,8 @@ flowchart TD
 | 8 | Adaptive routing: rules decide when decisive, AI only when needed; modes, statistics | Implemented |
 | 9 | Policy engine: AI cannot block alone, low-confidence to an analyst, modes, circuit breaker | Implemented |
 | 10 | Privacy: keyed-hash pseudonymous export, leak scanner, zones, log redaction | Implemented |
-| 11-15 | Audit, AI security tests, evaluation, extras | Planned |
+| 11 | Audit database: hash-chained log, approval queue, actions, feedback cache | Implemented |
+| 12-15 | AI security tests, evaluation, extras | Planned |
 
 ## Run locally
 

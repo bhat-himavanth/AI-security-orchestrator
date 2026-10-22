@@ -1,0 +1,64 @@
+{
+  "name": "Phase11 - Audited",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "security-event-audited",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "6f1d2c1e-0a11-4b11-9a11-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6f1d2c1e-0a11-4b11-9a11-000000000011"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/analyze/audited",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 400000
+        }
+      },
+      "id": "6f1d2c1e-0a11-4b11-9a11-000000000002",
+      "name": "Audited analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Audited analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

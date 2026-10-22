@@ -39,3 +39,4 @@ docker-compose.override.yml
 backend/app/data/feeds/
 backend/app/data/privacy.key
 backend/app/data/exports/
+backend/app/data/audit/
