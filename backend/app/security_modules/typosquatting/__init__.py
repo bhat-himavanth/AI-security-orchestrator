@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 from app.intel import store
 from app.schemas import Evidence, SecurityEvent, Severity
 from app.security_modules.base import SecurityModule
-from app.security_modules.utils import get_url, load_data, parse_url
+from app.security_modules.utils import get_url, load_data, parse_url, skeleton
 
 # Digits that attackers swap in for letters: micr0soft, paypa1, g00gle
 LOOKALIKES = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"})
@@ -100,7 +100,8 @@ class TyposquattingDetector(SecurityModule):
 
         best = None
         matcher = SequenceMatcher(autojunk=False)
-        for word in candidate_words(parsed.host, rules["min_word_length"]):
+        compared_host = skeleton(parsed.unicode_host) if parsed.unicode_host != parsed.host else parsed.host
+        for word in candidate_words(compared_host, rules["min_word_length"]):
             normalized = normalize(word)
             matcher.set_seq2(normalized)
             for label, entry in brands.items():

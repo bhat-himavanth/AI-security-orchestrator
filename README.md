@@ -39,7 +39,8 @@ flowchart TD
 | 10 | Privacy: keyed-hash pseudonymous export, leak scanner, zones, log redaction | Implemented |
 | 11 | Audit database: hash-chained log, approval queue, actions, feedback cache | Implemented |
 | 12 | AI security tests: injection, bad model answers, poisoning, robustness, evasion | Implemented |
-| 13-15 | Further work, evaluation, extras | Planned |
+| 13 | Closing measured gaps: disguised links, look-alike letters, review-queue merging | Implemented |
+| 14-15 | Evaluation, extras | Planned |
 
 ## Run locally
 

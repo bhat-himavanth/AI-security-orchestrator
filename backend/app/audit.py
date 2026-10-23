@@ -242,6 +242,9 @@ CREATE INDEX IF NOT EXISTS records_ref ON records(record_ref);
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY, created_ts TEXT NOT NULL, record_ref TEXT NOT NULL, target_ref TEXT, queue TEXT NOT NULL,
     proposed_action TEXT NOT NULL, status TEXT NOT NULL, decided_ts TEXT, decided_by TEXT, decision TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS approval_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, approval_id TEXT NOT NULL, record_ref TEXT NOT NULL, ts TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS merges_approval ON approval_merges(approval_id);
 CREATE TABLE IF NOT EXISTS actions (
     id TEXT PRIMARY KEY, record_ref TEXT NOT NULL, target_ref TEXT, action TEXT NOT NULL, reversible INTEGER NOT NULL,
     status TEXT NOT NULL, source TEXT NOT NULL, created_ts TEXT NOT NULL, done_ts TEXT, executor TEXT, detail TEXT,
@@ -409,11 +412,23 @@ class AuditStore:
                     "last_final_action=excluded.last_final_action, last_risk=excluded.last_risk",
                     (target, now, now, 1, export.final_action.value, export.combined_risk))
             if export.queue in ("approval", "analyst_review"):
-                approval = self._new_approval(conn, export.record_ref, target, export.queue, export.final_action.value)
+                approval = self._queue_approval(conn, export.record_ref, target, export.queue, export.final_action.value)
             elif export.execution == "automatic" and export.final_action.value in self.config["actions"]["execute"]:
                 action_id = self._new_action(conn, export.record_ref, target, export.final_action.value, "automatic")
         action = self._run_action(action_id) if action_id else None
         return {"audit": {"seq": seq, "hash": digest}, "history": history, "approval": approval, "action": action}
+
+    def _queue_approval(self, conn, record_ref: str, target: str | None, queue: str, proposed: str) -> dict:
+        """One open item per target, queue and proposed action: later events for the same target join it instead of adding another."""
+        if target and self.config.get("dedup", {}).get("enabled", True):
+            row = conn.execute("SELECT id FROM approvals WHERE status = 'pending' AND target_ref = ? AND queue = ? AND proposed_action = ? "
+                               "ORDER BY created_ts, id LIMIT 1", (target, queue, proposed)).fetchone()
+            if row:
+                conn.execute("INSERT INTO approval_merges (approval_id, record_ref, ts) VALUES (?,?,?)", (row["id"], record_ref, self._now()))
+                self._append(conn, "approval_merged", record_ref, {"approval_id": row["id"], "queue": queue, "proposed_action": proposed})
+                joined = conn.execute("SELECT COUNT(*) AS n FROM approval_merges WHERE approval_id = ?", (row["id"],)).fetchone()["n"]
+                return {"id": row["id"], "queue": queue, "proposed_action": proposed, "status": "pending", "merged": True, "merged_events": joined}
+        return {**self._new_approval(conn, record_ref, target, queue, proposed), "merged": False, "merged_events": 0}
 
     def _new_approval(self, conn, record_ref: str, target: str | None, queue: str, proposed: str) -> dict:
         approval_id = "ap_" + secrets.token_hex(8)
@@ -487,7 +502,8 @@ class AuditStore:
 
     def get_approval(self, approval_id: str) -> dict:
         with self._read() as conn:
-            row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+            row = conn.execute("SELECT a.*, (SELECT COUNT(*) FROM approval_merges m WHERE m.approval_id = a.id) AS merged_events "
+                               "FROM approvals a WHERE a.id = ?", (approval_id,)).fetchone()
         if row is None:
             raise AuditError(404, "unknown approval")
         return dict(row)
@@ -495,14 +511,15 @@ class AuditStore:
     def list_approvals(self, status: str | None = "pending", queue: str | None = None, limit: int = 50) -> list[dict]:
         clauses, args = [], []
         if status:
-            clauses.append("status = ?")
+            clauses.append("a.status = ?")
             args.append(status)
         if queue:
-            clauses.append("queue = ?")
+            clauses.append("a.queue = ?")
             args.append(queue)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self._read() as conn:
-            rows = conn.execute(f"SELECT * FROM approvals{where} ORDER BY created_ts, id LIMIT ?", (*args, min(max(limit, 1), MAX_LIMIT))).fetchall()
+            rows = conn.execute("SELECT a.*, (SELECT COUNT(*) FROM approval_merges m WHERE m.approval_id = a.id) AS merged_events "
+                                f"FROM approvals a{where} ORDER BY a.created_ts, a.id LIMIT ?", (*args, min(max(limit, 1), MAX_LIMIT))).fetchall()
         return [dict(row) for row in rows]
 
     def decide_approval(self, approval_id: str, decision: str, analyst: str, note: str | None = None) -> dict:
@@ -589,9 +606,10 @@ class AuditStore:
             approvals = {row["status"]: row["n"] for row in conn.execute("SELECT status, COUNT(*) AS n FROM approvals GROUP BY status")}
             actions = {row["status"]: row["n"] for row in conn.execute("SELECT status, COUNT(*) AS n FROM actions GROUP BY status")}
             targets = conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(analyst_verdict IS NOT NULL), 0) AS a FROM verdicts").fetchone()
+            merged = conn.execute("SELECT COUNT(*) AS n FROM approval_merges").fetchone()["n"]
         return {
             "audit_version": AUDIT_VERSION, "entries": sum(by_kind.values()), "head": self.head(), "by_kind": by_kind,
-            "approvals": approvals, "actions": actions, "cache": {"targets": targets["n"], "analyst_verdicts": targets["a"]},
+            "approvals": approvals, "merged_events": merged, "actions": actions, "cache": {"targets": targets["n"], "analyst_verdicts": targets["a"]},
             "executor": self.executor.name, "anchors": len(self._anchors()),
             "database": {"file": self.path.name, "bytes": self.path.stat().st_size},
         }

@@ -1,6 +1,6 @@
 from app.schemas import Evidence, SecurityEvent, Severity
 from app.security_modules.base import SecurityModule
-from app.security_modules.utils import get_url, load_data, parse_url
+from app.security_modules.utils import blocked_scheme, get_url, load_data, parse_url
 
 
 class UrlAnalyzer(SecurityModule):
@@ -12,6 +12,19 @@ class UrlAnalyzer(SecurityModule):
         url = get_url(event)
         if url is None:
             return [self.no_target(event)]
+
+        scheme = blocked_scheme(url)
+        if scheme:
+            return [
+                self.make_evidence(
+                    event,
+                    finding="Non-web URL scheme",
+                    severity=Severity.HIGH,
+                    confidence=0.95,
+                    data={"scheme": scheme},
+                    explanation=f"A {scheme}: link runs code or embeds content instead of opening a web page.",
+                )
+            ]
 
         parsed = parse_url(url)
         if parsed is None:

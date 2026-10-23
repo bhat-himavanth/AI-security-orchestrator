@@ -8,6 +8,7 @@
       "analyst_review": ["phishing", "benign"]
     }
   },
+  "dedup": {"enabled": true},
   "cache": {"mode": "annotate", "ttl_days": 30, "analyst_ttl_days": 365},
   "executor": {"type": "simulated", "url": "", "timeout_seconds": 10},
   "actions": {"execute": ["ALERT", "QUARANTINE", "BLOCK"]},

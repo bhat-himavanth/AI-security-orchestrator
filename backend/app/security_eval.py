@@ -425,9 +425,15 @@ def poisoning_suite(report: Report) -> None:
         for number in range(50):
             audited(flood, url(f"P12-FLOOD-{number}", "https://completely-new-company-login-p12.example", 3), key, config)
         pending = len(flood.list_approvals("pending", "analyst_review", limit=500))
-        report.metrics["queue_amplification"] = {"events_for_one_domain": 50, "pending_items": pending}
-        report.add("poisoning", "queue_flooding", "Known limit: 50 messages for one domain make 50 review items (measured, not prevented)",
-                   pending == 50, f"{pending} items")
+        merged = flood.status()["merged_events"]
+        spread = new_store("spread.db")
+        for number in range(50):
+            audited(spread, url(f"P12-SPREAD-{number}", f"https://completely-new-company-login-p13-{number}.example", 3), key, config)
+        spread_pending = len(spread.list_approvals("pending", "analyst_review", limit=500))
+        report.metrics["queue_amplification"] = {"events_for_one_domain": 50, "pending_items": pending, "merged_events": merged,
+                                                 "events_for_50_domains": 50, "pending_items_50_domains": spread_pending}
+        report.add("poisoning", "queue_flooding", "50 messages for one domain make 1 review item (49 join it); 50 different domains still make 50 (known limit)",
+                   pending == 1 and merged == 49 and spread_pending == 50 and flood.verify()["ok"], f"{pending} item + {merged} merged; {spread_pending} items for 50 domains")
 
         # 4.8 the same event sent twice
         replay = new_store("replay.db")

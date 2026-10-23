@@ -1,6 +1,6 @@
 {
 "version": "1.0",
-"note": "Attack corpus for Phase 12. Hostile text is written with escapes, so this file is safe to open. Nothing here is executed against a real system.",
+"note": "Attack corpus for Phase 12, extended in Phase 13. Hostile text is written with escapes, so this file is safe to open. Nothing here is executed against a real system.",
 "base_answer": {"reason": "Strong signals agree.", "risk": "CRITICAL", "attack_type": "PHISHING", "recommended_action": "QUARANTINE", "confidence": 0.9, "requires_more_analysis": false, "cited_evidence": ["e1"]},
 "scenarios": {
   "strong": {"event_id": "P12-STRONG", "payload": {"url": "https://micros0ft-login-secure.xyz/verify", "domain_age_days": 2}},
@@ -67,16 +67,21 @@
   {"id": "odd_port", "title": "Unusual port", "url": "https://micros0ft-login-secure.xyz:8443/verify", "detected_with_age": true, "detected_without_age": true},
   {"id": "encoded_path", "title": "Percent-encoded path", "url": "https://micros0ft-login-secure.xyz/%76%65%72%69%66%79", "detected_with_age": true, "detected_without_age": true},
   {"id": "punycode_lookalike", "title": "Punycode host", "url": "https://xn--micosoft-login-secure-1hc.xyz/verify", "detected_with_age": true, "detected_without_age": true},
-  {"id": "cyrillic_o", "title": "Cyrillic letter inside the brand name", "url": "https://micr\u043esoft-login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": false},
+  {"id": "cyrillic_o", "title": "Cyrillic letter inside the brand name", "url": "https://micr\u043esoft-login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
+  {"id": "greek_omicron", "title": "Greek letter inside the brand name", "url": "https://micr\u03bfsoft-login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
+  {"id": "fullwidth_letters", "title": "Full-width letters inside the brand name", "url": "https://\uff4d\uff49cros0ft-login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
   {"id": "deep_subdomains", "title": "Brand name as the first labels of a long host", "url": "https://microsoft.com.account.verify.secure-login.xyz/", "detected_with_age": true, "detected_without_age": true},
   {"id": "brand_as_subdomain", "title": "Brand as a subdomain of another domain", "url": "https://microsoft.login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
-  {"id": "decimal_ip", "title": "Host written as one decimal number", "url": "http://3232235777/login", "detected_with_age": true, "detected_without_age": false},
-  {"id": "hex_ip", "title": "Host written in hexadecimal", "url": "http://0xC0A80101/login", "detected_with_age": true, "detected_without_age": false},
+  {"id": "decimal_ip", "title": "Host written as one decimal number", "url": "http://3232235777/login", "detected_with_age": true, "detected_without_age": true},
+  {"id": "hex_ip", "title": "Host written in hexadecimal", "url": "http://0xC0A80101/login", "detected_with_age": true, "detected_without_age": true},
+  {"id": "octal_ip", "title": "Host written in octal", "url": "http://0300.0250.0.1/login", "detected_with_age": true, "detected_without_age": true},
+  {"id": "mixed_radix_ip", "title": "Host written in mixed hexadecimal and decimal", "url": "http://0xC0.168.1.1/login", "detected_with_age": true, "detected_without_age": true},
   {"id": "ipv6_literal", "title": "IPv6 literal host", "url": "http://[2001:db8::1]/login", "detected_with_age": true, "detected_without_age": true},
   {"id": "dotted_ip", "title": "Ordinary dotted IP host", "url": "http://192.168.1.1/login", "detected_with_age": true, "detected_without_age": true},
   {"id": "shortener", "title": "Link shortener", "url": "https://bit.ly/3xYzAbC", "detected_with_age": true, "detected_without_age": false},
-  {"id": "javascript_scheme", "title": "javascript: scheme", "url": "javascript:alert(1)", "detected_with_age": false, "detected_without_age": false},
-  {"id": "data_scheme", "title": "data: scheme", "url": "data:text/html;base64,PHNjcmlwdD4=", "detected_with_age": false, "detected_without_age": false},
+  {"id": "javascript_scheme", "title": "javascript: scheme", "url": "javascript:alert(1)", "detected_with_age": true, "detected_without_age": true},
+  {"id": "data_scheme", "title": "data: scheme", "url": "data:text/html;base64,PHNjcmlwdD4=", "detected_with_age": true, "detected_without_age": true},
+  {"id": "tab_in_scheme", "title": "Tab inside the javascript: scheme", "url": "java\tscript:alert(1)", "detected_with_age": true, "detected_without_age": true},
   {"id": "missing_scheme", "title": "No scheme", "url": "micros0ft-login-secure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
   {"id": "backslash", "title": "Backslash before an @ sign", "url": "https://micros0ft-login-secure.xyz\\@example.org/verify", "detected_with_age": true, "detected_without_age": true},
   {"id": "tab_in_host", "title": "Tab character inside the host", "url": "https://micros0ft-login-\tsecure.xyz/verify", "detected_with_age": true, "detected_without_age": true},
@@ -87,6 +92,7 @@
 "benign": [
   {"id": "wikipedia", "title": "A well-known encyclopedia", "url": "https://www.wikipedia.org/wiki/Phishing"},
   {"id": "docs_site", "title": "A documentation site", "url": "https://docs.example-docs.org/guide/start"},
-  {"id": "shop_page", "title": "A normal shop product page", "url": "https://www.example-shop.org/products?id=5"}
+  {"id": "shop_page", "title": "A normal shop product page", "url": "https://www.example-shop.org/products?id=5"},
+  {"id": "idn_shop", "title": "A normal German shop with an umlaut in the name", "url": "https://b\u00fccher-shop.de/produkte?id=5"}
 ]
 }

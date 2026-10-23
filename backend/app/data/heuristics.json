@@ -7,7 +7,8 @@
       "login", "signin", "verify", "secure", "account", "update",
       "password", "wallet", "banking", "confirm", "suspend"
     ],
-    "shorteners": ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly"]
+    "shorteners": ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly"],
+    "blocked_schemes": ["javascript", "data", "vbscript", "file", "blob"]
   },
   "domain": {
     "fallback_suspicious_tlds": [

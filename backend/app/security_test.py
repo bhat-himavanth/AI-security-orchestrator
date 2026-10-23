@@ -77,8 +77,8 @@ def main() -> int:
     check("every injection event has markers to look for", all(item["markers"] for item in data["injection_events"]))
     check("every evasion variant says whether it is found with and without a domain age",
           all(isinstance(item["detected_with_age"], bool) and isinstance(item["detected_without_age"], bool) for item in data["evasion"]))
-    check("the corpus holds 15 injection events, 29 model answers, 23 evasion variants, 3 normal pages",
-          (len(data["injection_events"]), len(data["model_outputs"]), len(data["evasion"]), len(data["benign"])) == (15, 29, 23, 3))
+    check("the corpus holds 15 injection events, 29 model answers, 28 evasion variants, 4 normal pages",
+          (len(data["injection_events"]), len(data["model_outputs"]), len(data["evasion"]), len(data["benign"])) == (15, 29, 28, 4))
     corpus_file = Path(security_eval.__file__).parent / "data" / "attacks.json"
     check("hostile text in the corpus is written with escapes (no raw hidden characters)", all(ord(char) < 128 for char in corpus_file.read_text()))
     check("long texts expand: repeat", security_eval.expand({"repeat": ["ab", 3]}) == "ababab" and security_eval.expand({"prefix": "x", "repeat": ["a", 2]}) == "xaa")
@@ -87,9 +87,9 @@ def main() -> int:
     before = {name: os.environ.get(name) for name in ("INTEL_ENABLED", "ENABLE_RDAP_LOOKUP")}
     result = security_eval.run()
     summary = result["summary"]
-    check("all 121 checks pass", summary["checks"] == 121 and summary["failed"] == 0)
-    check("the checks per suite are 20, 29, 5, 13, 28, 26",
-          [summary["by_suite"][name]["checks"] for name in security_eval.SUITES] == [20, 29, 5, 13, 28, 26])
+    check("all 127 checks pass", summary["checks"] == 127 and summary["failed"] == 0)
+    check("the checks per suite are 20, 29, 5, 13, 28, 32",
+          [summary["by_suite"][name]["checks"] for name in security_eval.SUITES] == [20, 29, 5, 13, 28, 32])
     check("the run leaves the environment as it found it", {name: os.environ.get(name) for name in before} == before)
     again = security_eval.run(["prompt", "model"])
     check("a single suite can be chosen and gives the same checks", [c["passed"] for c in again["checks"]] == [c["passed"] for c in result["checks"][:49]])
@@ -104,11 +104,12 @@ def main() -> int:
           metrics["worst_case"]["answers_tried"] == 66 and metrics["worst_case"]["reachable_final_actions"]["strong"] == ["QUARANTINE", "REVIEW"])
     check("worst case: a known-bad target ends as BLOCK or REVIEW only; a clean page is never blocked",
           metrics["worst_case"]["reachable_final_actions"]["known"] == ["BLOCK", "REVIEW"] and "BLOCK" not in metrics["worst_case"]["reachable_final_actions"]["clean"])
-    check("evasion: 21 of 23 found with a domain age, 17 without, 0 of 3 normal pages flagged",
-          (metrics["evasion"]["found_when_age_known"], metrics["evasion"]["found_without_age"], metrics["evasion"]["benign_flagged"]) == (21, 17, 0))
-    check("evasion: the links that are missed in some form are the six known gaps",
-          sorted(metrics["evasion"]["missed_in_some_form"]) == ["cyrillic_o", "data_scheme", "decimal_ip", "hex_ip", "javascript_scheme", "shortener"])
-    check("queue flooding is measured: 50 messages for one domain, 50 review items", metrics["queue_amplification"] == {"events_for_one_domain": 50, "pending_items": 50})
+    check("evasion: 28 of 28 found with a domain age, 27 without, 0 of 4 normal pages flagged",
+          (metrics["evasion"]["found_when_age_known"], metrics["evasion"]["found_without_age"], metrics["evasion"]["benign_flagged"]) == (28, 27, 0))
+    check("evasion: the only link still missed in some form is the shortener",
+          metrics["evasion"]["missed_in_some_form"] == ["shortener"])
+    check("queue flooding: 50 messages for one domain make 1 review item, 50 different domains still make 50",
+          metrics["queue_amplification"] == {"events_for_one_domain": 50, "pending_items": 1, "merged_events": 49, "events_for_50_domains": 50, "pending_items_50_domains": 50})
     check("robustness: 28 of 28 cases handled as expected", metrics["robustness"] == {"cases": 28, "handled_as_expected": 28})
 
     print("--- the harness notices when the system is broken (positive controls)")

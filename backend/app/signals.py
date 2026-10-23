@@ -36,6 +36,7 @@ _ALL = [
     Signal("url.credential_words", "url_analyzer", "Several credential-related words", RISK),
     Signal("url.credential_word", "url_analyzer", "Credential-related word", RISK),
     Signal("url.malformed", "url_analyzer", "Malformed URL", RISK),
+    Signal("url.non_web_scheme", "url_analyzer", "Non-web URL scheme", RISK),
     Signal("url.clean", "url_analyzer", "No suspicious URL characteristics", NEUTRAL),
     # domain_analyzer
     Signal("domain.suspicious_tld", "domain_analyzer", "Suspicious top-level domain", RISK),

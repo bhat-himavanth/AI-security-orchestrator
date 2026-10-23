@@ -61,7 +61,7 @@ echo "--- what is enforced"
 info=$(curl -s --max-time 15 "$API/security")
 test_json "/security lists the limits, the five policy rules and the attack corpus" "$info" \
   '.limits.max_payload_chars == 65536 and .limits.max_payload_depth == 12 and .limits.max_body_bytes == 262144 and (.policy_rules | index("ai_downgrade_needs_review")) == 1 and (.policy_rules | length) == 5 and .corpus.model_outputs == 29 and .corpus.injection_events == 15'
-test_json "The API reports version 0.12.0" "$(curl -s --max-time 15 "$API/openapi.json")" '.info.version == "0.12.0"'
+test_json "The API reports version 0.12 or later" "$(curl -s --max-time 15 "$API/openapi.json")" '.info.version | test("^0\\.1[2-9]\\.")'
 
 echo "--- hostile events through the live API (the rules path; the model path is covered by the offline suites)"
 r=$(curl -s --max-time 60 -X POST "$API/analyze/audited?mode=baseline_only" -H "$J" \
@@ -147,11 +147,12 @@ test_json "After all of this the log and the working tables still verify" "$(cur
 
 echo "--- the offline suites"
 last=$(eval "$EVAL_CMD run" 2>/dev/null | tail -1)
-[ "$last" = "Passed: 121   Failed: 0" ] && pass "Attack suites: prompt 20, model 29, worst case 5, poisoning 13, robustness 28, evasion 26 (121 checks)" || fail "Attack suites (got: $last)"
+[ "$last" = "Passed: 127   Failed: 0" ] && pass "Attack suites: prompt 20, model 29, worst case 5, poisoning 13, robustness 28, evasion 32 (127 checks)" || fail "Attack suites (got: $last)"
 metrics=$(eval "$EVAL_CMD run --json" 2>/dev/null | jq -c '.metrics' 2>/dev/null)
-test_json "Measured: 21 of 23 disguised links found with a domain age, 17 without, 0 of 3 normal pages flagged" "[$metrics]" \
-  '.[0].evasion.found_when_age_known == 21 and .[0].evasion.found_without_age == 17 and .[0].evasion.benign_flagged == 0'
-test_json "Measured: 50 messages for one domain make 50 review items (known limit)" "[$metrics]" '.[0].queue_amplification.pending_items == 50'
+test_json "Measured: 28 of 28 disguised links found with a domain age, 27 without, 0 of 4 normal pages flagged" "[$metrics]" \
+  '.[0].evasion.found_when_age_known == 28 and .[0].evasion.found_without_age == 27 and .[0].evasion.benign_flagged == 0'
+test_json "Measured: 50 messages for one domain make 1 review item, 50 different domains still make 50" "[$metrics]" \
+  '.[0].queue_amplification.pending_items == 1 and .[0].queue_amplification.pending_items_50_domains == 50'
 if eval "$UNIT_CMD" 2>/dev/null | tail -1 | grep -q "Failed: 0"; then
   pass "Security unit tests (the harness, the positive controls, each hardening step)"
 else

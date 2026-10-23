@@ -23,6 +23,12 @@
       "why": "A freshly registered domain with credential-related words in the link."
     },
     {
+      "id": "shortener_hides_destination",
+      "require": [["url.shortener"]],
+      "risk": 0.3,
+      "why": "A shortened link hides its destination. Following it would contact the sender's server, so the link is flagged instead of followed."
+    },
+    {
       "id": "insecure_credential_lure",
       "require": [["url.not_https"], ["url.credential_word", "url.credential_words"]],
       "risk": 0.3,

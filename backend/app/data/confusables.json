@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "note": "Fallback table of letters from other alphabets that look like Latin letters (a small subset in the spirit of Unicode UTS #39 confusables). When `python -m app.intel.update confusables` has downloaded the full Unicode table, that table is used instead. Keys are written as escapes so the file shows no look-alike characters.",
+  "map": {
+    "\u0430": "a", "\u0441": "c", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0445": "x", "\u0443": "y",
+    "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u0501": "d", "\u051b": "q", "\u051d": "w", "\u04cf": "l",
+    "\u0261": "g", "\u0131": "i", "\u0269": "i",
+    "\u03b1": "a", "\u03bf": "o", "\u03c1": "p", "\u03bd": "v", "\u03b9": "i", "\u03ba": "k", "\u03c5": "u", "\u03c7": "x", "\u03b7": "n",
+    "\u1d00": "a", "\u1d0f": "o", "\u1d04": "c", "\u1d21": "w", "\u2113": "l", "\u217c": "l", "\u2170": "i", "\u2174": "v", "\u2179": "x"
+  }
+}

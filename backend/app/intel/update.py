@@ -6,6 +6,7 @@
 import csv
 import fcntl
 import io
+import json
 import os
 import shutil
 import sqlite3
@@ -146,7 +147,31 @@ def load_suffix_list(conn, name, data, cfg):
     return sum(1 for line in text.splitlines() if line and not line.startswith("//")), ""
 
 
-LOADERS = {"ranking": load_ranking, "url_list": load_url_list, "public_suffix_list": load_suffix_list}
+def load_confusables(conn, name, data, cfg):
+    """Keep the single characters of the Unicode confusables table that look like Latin letters or digits."""
+    mapping = {}
+    for line in data.decode("utf-8-sig").splitlines():
+        fields = [part.strip() for part in line.split("#", 1)[0].split(";")]
+        if len(fields) < 2 or not fields[0]:
+            continue
+        try:
+            source = "".join(chr(int(code, 16)) for code in fields[0].split())
+            target = "".join(chr(int(code, 16)) for code in fields[1].split())
+        except ValueError:
+            continue
+        if len(source) == 1 and not source.isascii() and 1 <= len(target) <= 3 and target.isascii() \
+                and all(char.isalnum() or char == "-" for char in target):
+            mapping[source] = target.lower()
+    if len(mapping) < cfg.get("min_entries", 100):
+        raise ValueError("this does not look like the Unicode confusables table")
+    path = feeds_dir() / "confusables.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({"version": "unicode", "map": mapping}, ensure_ascii=True), encoding="utf-8")
+    os.replace(temp, path)
+    return len(mapping), ""
+
+
+LOADERS = {"ranking": load_ranking, "url_list": load_url_list, "public_suffix_list": load_suffix_list, "confusables": load_confusables}
 
 
 def compute_tld_stats(conn) -> int:

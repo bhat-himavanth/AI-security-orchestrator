@@ -1,5 +1,8 @@
 import ipaddress
 import json
+import re
+import socket
+import unicodedata
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -24,11 +27,58 @@ class ParsedUrl:
     label: str
     tld: str
     normalized_url: str
+    unicode_host: str = ""
 
 
 def load_data(filename: str) -> dict:
     """Read a JSON file from app/data. Read on every call, so edits apply immediately."""
     return json.loads((DATA_DIR / filename).read_text(encoding="utf-8"))
+
+
+NUMERIC_HOST = re.compile(r"(0x[0-9a-f]+|[0-9]+)(\.(0x[0-9a-f]+|[0-9]+)){0,3}")
+_confusable_cache: dict = {"stamp": "unset", "table": {}}
+
+
+def canonical_ip(host: str) -> str | None:
+    """Browsers read 3232235777, 0xC0A80101 and 0300.0250.1.1 as 192.168.1.1. Return the dotted form, or None for a name."""
+    if not NUMERIC_HOST.fullmatch(host):
+        return None
+    try:
+        return socket.inet_ntoa(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
+def blocked_scheme(url: str) -> str | None:
+    """Name the scheme when the link is not a web link at all (javascript:, data:, ...). Browsers ignore tabs and line breaks inside it."""
+    cleaned = re.sub(r"[\x00-\x20]+", "", url).lower()
+    for scheme in load_data("heuristics.json")["url"]["blocked_schemes"]:
+        if cleaned.startswith(scheme + ":"):
+            return scheme
+    return None
+
+
+def confusable_table() -> dict[str, str]:
+    """Letters from other alphabets that look like Latin ones. The downloaded Unicode table when present, else the bundled one."""
+    path = feeds_dir() / "confusables.json"
+    stamp = (str(path), path.stat().st_mtime_ns) if path.exists() else None
+    if _confusable_cache["stamp"] != stamp:
+        table = None
+        if stamp is not None:
+            try:
+                table = json.loads(path.read_text(encoding="utf-8"))["map"]
+            except (OSError, ValueError, KeyError):
+                table = None
+        if not isinstance(table, dict):
+            table = load_data("confusables.json")["map"]
+        _confusable_cache.update(stamp=stamp, table=table)
+    return _confusable_cache["table"]
+
+
+def skeleton(text: str) -> str:
+    """Lower-case text with look-alike letters replaced by Latin ones, so a Cyrillic 'o' inside 'microsoft' reads as 'o'."""
+    table = confusable_table()
+    return "".join(table.get(char, char) for char in unicodedata.normalize("NFKC", text).lower())
 
 
 def public_suffix_list() -> PublicSuffixList:
@@ -62,6 +112,8 @@ def get_url(event: SecurityEvent) -> str | None:
 
 def parse_url(url: str) -> ParsedUrl | None:
     """Break a URL into the parts the checks need. Returns None if it cannot be parsed."""
+    if blocked_scheme(url):
+        return None
     try:
         parts = urlsplit(url if "://" in url else "//" + url)
         host = (parts.hostname or "").rstrip(".")
@@ -70,6 +122,22 @@ def parse_url(url: str) -> ParsedUrl | None:
         return None
     if not host:
         return None
+
+    raw_host = host
+    unicode_host = host
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            pass
+    elif any(label.startswith("xn--") for label in host.split(".")):
+        try:
+            unicode_host = host.encode("ascii").decode("idna")
+        except UnicodeError:
+            pass
+    ip_text = canonical_ip(host)
+    if ip_text:
+        host = unicode_host = ip_text
 
     try:
         ipaddress.ip_address(host)
@@ -95,5 +163,6 @@ def parse_url(url: str) -> ParsedUrl | None:
         public_suffix=suffix,
         label=label,
         tld=host.rsplit(".", 1)[-1],
-        normalized_url=f"{parts.scheme.lower() or 'http'}://{parts.netloc.lower()}{parts.path or '/'}{query}",
+        normalized_url=f"{parts.scheme.lower() or 'http'}://{parts.netloc.lower().replace(raw_host, host, 1)}{parts.path or '/'}{query}",
+        unicode_host=unicode_host,
     )

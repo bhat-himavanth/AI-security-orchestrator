@@ -56,7 +56,7 @@ from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.12.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.13.0")
 install_log_redaction()
 
 
