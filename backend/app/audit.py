@@ -45,6 +45,7 @@ from app.privacy import EMAIL_RE, IPV4_RE, PrivacyExport, get_key, pseudonym, re
 from app.security_modules.utils import load_data
 
 AUDIT_VERSION = "1.0"
+HIDDEN_CHARS = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 GENESIS_HASH = "0" * 64
 MAX_LIMIT = 200
 ANALYST_PATTERN = r"^[a-z0-9_.\-]{1,32}$"
@@ -346,7 +347,8 @@ class AuditStore:
                 self._guard(value, where)
 
     def _note(self, note: str | None) -> str:
-        text = redact_text((note or "").strip())
+        """A note is plain, single-line text: addresses redacted, markup, control and hidden characters removed."""
+        text = redact_text(" ".join(HIDDEN_CHARS.sub(" ", note or "").replace("<", "").replace(">", "").split()))
         if len(text) > self.config["payload"]["note_max_length"]:
             raise AuditError(422, f"a note may have at most {self.config['payload']['note_max_length']} characters")
         return text

@@ -49,11 +49,14 @@ from app.privacy import (
 )
 from app.privacy import reset_stats as privacy_reset_stats
 from app.runner import run_modules
-from app.schemas import Evidence, ModuleResult, SecurityEvent
+from app.schemas import MAX_PAYLOAD_CHARS, MAX_PAYLOAD_DEPTH, Evidence, ModuleResult, SecurityEvent
+from app.security_eval import SUITES as SECURITY_SUITES
+from app.security_eval import corpus as attack_corpus
+from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.11.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.12.0")
 install_log_redaction()
 
 
@@ -338,6 +341,32 @@ def actions_release(action_id: str, request: ReleaseRequest):
 @app.get("/cache/{target_ref}")
 def cache_get(target_ref: str):
     return get_store().cache_entry(target_ref)
+
+
+MAX_BODY_BYTES = 262144
+
+
+@app.middleware("http")
+async def limit_body_size(request: Request, call_next):
+    """Refuse a request that announces a body larger than 256 KB, before it is read."""
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_BODY_BYTES:
+        return JSONResponse(status_code=413, content={"detail": "the request body is too large"})
+    return await call_next(request)
+
+
+@app.get("/security")
+def security_info():
+    """The limits the input gate enforces, the policy rules, and what the attack corpus holds."""
+    data = attack_corpus()
+    return {
+        "limits": {"max_body_bytes": MAX_BODY_BYTES, "max_payload_chars": MAX_PAYLOAD_CHARS, "max_payload_depth": MAX_PAYLOAD_DEPTH, "max_event_type_length": 64},
+        "ai_guards": ["guard_unknown_evidence", "guard_inconsistent", "guard_known_malicious", "guard_unsafe_reason"],
+        "policy_rules": policy_summary()["rules"],
+        "suites": list(SECURITY_SUITES),
+        "corpus": {"injection_events": len(data["injection_events"]), "model_outputs": len(data["model_outputs"]),
+                   "evasion_variants": len(data["evasion"]), "benign_pages": len(data["benign"]), "robustness_cases": len(robustness_cases())},
+    }
 
 
 @app.get("/signals")

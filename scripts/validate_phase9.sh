@@ -128,7 +128,7 @@ fi
 echo "--- housekeeping"
 info=$(curl -s --max-time 15 "$API/policy")
 test_json "/policy lists the rules, the modes and the circuit breaker" "$info" \
-  '.rules == ["ai_cannot_block_alone","low_confidence_disruptive","low_confidence_allow","degraded_decision"] and .modes == ["advisory","semi_auto","auto"] and .circuit_breaker.max_disruptive_per_window == 20'
+  '.rules == ["ai_cannot_block_alone","ai_downgrade_needs_review","low_confidence_disruptive","low_confidence_allow","degraded_decision"] and .modes == ["advisory","semi_auto","auto"] and .circuit_breaker.max_disruptive_per_window == 20'
 code=$(curl -s --max-time 15 -o /dev/null -w "%{http_code}" -X POST "$API/policy/evaluate?policy_mode=turbo" -H "Content-Type: application/json" -d "{\"decision\":$KNOWN}")
 [ "$code" = "422" ] && pass "An unknown policy mode is rejected (422)" || fail "An unknown policy mode is rejected (got $code)"
 code=$(curl -s --max-time 15 -o /dev/null -w "%{http_code}" -X POST "$API/policy/evaluate" -H "Content-Type: application/json" -d '{"decision":{"event_id":"EVT-X"}}')

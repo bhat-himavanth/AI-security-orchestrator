@@ -8,6 +8,7 @@ if anything is wrong. The result is still only a recommendation: the policy engi
 import http.client
 import json
 import os
+import re
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -24,6 +25,11 @@ from app.signals import SIGNALS
 
 REPUTATIONS = {"known_malicious", "suspicious", "known_safe", "popular", "unknown", "unavailable"}
 TECHNIQUES = {"brand name in unrelated domain", "character substitution", "similar spelling"}
+# A reason is shown to people and written to logs. It may not carry an address, markup, a link, or hidden characters.
+UNSAFE_REASON = re.compile(
+    r"[\x00-\x1f\x7f<>`]|\]\(|[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
+    r"|[\w.+-]+@[\w-]+\.[\w.-]+|\b(?:\d{1,3}\.){3}\d{1,3}\b"
+)
 MAX_CONTRIBUTORS = 3  # how many top contributing signals the model sees
 RETRYABLE = ("invalid_", "guard_", "empty_")  # only problems with the answer are retried, never connection problems
 
@@ -219,7 +225,7 @@ def check_guards(verdict: AiVerdict, fused: FusedEvidence, ids: dict[str, str], 
         raise AiError("guard_inconsistent")
     if fused.features.get("reputation") == "known_malicious" and verdict.recommended_action != Action.BLOCK:
         raise AiError("guard_known_malicious")
-    if "://" in verdict.reason:
+    if "://" in verdict.reason or UNSAFE_REASON.search(verdict.reason):
         raise AiError("guard_unsafe_reason")
 
 

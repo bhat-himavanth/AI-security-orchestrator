@@ -5,14 +5,45 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "1.0"
 MAX_TEXT_LENGTH = 200
+MAX_PAYLOAD_CHARS = 65536  # keys and text of a payload, together
+MAX_PAYLOAD_DEPTH = 12
+
+
+def payload_problem(value: Any) -> str | None:
+    """Look at a payload without recursion, so a hostile one cannot crash the check itself."""
+    stack, total = [(value, 1)], 0
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_PAYLOAD_DEPTH:
+            return f"payload is nested more than {MAX_PAYLOAD_DEPTH} levels"
+        total += 1
+        if isinstance(item, dict):
+            for key, child in item.items():
+                total += len(str(key))
+                stack.append((child, depth + 1))
+        elif isinstance(item, (list, tuple)):
+            stack.extend((child, depth + 1) for child in item)
+        elif isinstance(item, str):
+            total += len(item)
+        if total > MAX_PAYLOAD_CHARS:
+            return f"payload is larger than {MAX_PAYLOAD_CHARS} characters"
+    return None
 
 
 class SecurityEvent(BaseModel):
     """An incoming event to analyze, for example an email with a URL."""
 
     event_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
-    event_type: str = "email"
+    event_type: str = Field(default="email", max_length=64)
     payload: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("payload")
+    @classmethod
+    def payload_within_limits(cls, value):
+        problem = payload_problem(value)
+        if problem:
+            raise ValueError(problem)
+        return value
 
 
 class Severity(str, Enum):

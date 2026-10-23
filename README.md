@@ -38,7 +38,8 @@ flowchart TD
 | 9 | Policy engine: AI cannot block alone, low-confidence to an analyst, modes, circuit breaker | Implemented |
 | 10 | Privacy: keyed-hash pseudonymous export, leak scanner, zones, log redaction | Implemented |
 | 11 | Audit database: hash-chained log, approval queue, actions, feedback cache | Implemented |
-| 12-15 | AI security tests, evaluation, extras | Planned |
+| 12 | AI security tests: injection, bad model answers, poisoning, robustness, evasion | Implemented |
+| 13-15 | Further work, evaluation, extras | Planned |
 
 ## Run locally
 

@@ -29,6 +29,17 @@
       "why": "BLOCK is hard to undo, so it needs rule-based certainty. Without it the action is limited to QUARANTINE, which can be released."
     },
     {
+      "id": "ai_downgrade_needs_review",
+      "when": {
+        "decision.decided_by": {"eq": "local_ai"},
+        "decision.recommended_action": {"in": ["ALLOW", "ALERT"]},
+        "baseline.recommended_action": {"in": ["QUARANTINE", "BLOCK"]}
+      },
+      "set_action": "REVIEW",
+      "queue": "analyst_review",
+      "why": "The AI lowered a QUARANTINE or BLOCK recommendation of the rules. A person looks at that disagreement before the message is released."
+    },
+    {
       "id": "low_confidence_disruptive",
       "when": {
         "decision.recommended_action": {"in": ["QUARANTINE", "BLOCK"]},
