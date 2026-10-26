@@ -1,0 +1,83 @@
+{
+  "version": "1.0",
+  "note": "Experiment settings for the evaluation. A config is one way of running the pipeline. Ablations switch one part off to measure what it contributes. Nothing here is tuned on data.",
+  "operating_points": {
+    "blocked": ["QUARANTINE", "BLOCK"],
+    "flagged": ["REVIEW", "QUARANTINE", "BLOCK"],
+    "any": ["ALERT", "REVIEW", "QUARANTINE", "BLOCK"]
+  },
+  "default_operating_point": "blocked",
+  "human_queues": ["analyst_review", "approval"],
+  "bootstrap": {"reps": 1000, "seed": 1},
+  "calibration_bins": 10,
+  "slow_guard_events": 100,
+  "configs": {
+    "baseline_only": {
+      "describe": "Rules only, no AI. The reference for everything else.",
+      "mode": "baseline_only"
+    },
+    "adaptive": {
+      "describe": "The routed pipeline: the AI is called only for the uncertain middle. Needs the local model.",
+      "mode": "adaptive"
+    },
+    "ai_always": {
+      "describe": "The AI decides every event. Needs the local model and is slow on a CPU.",
+      "mode": "ai_always"
+    },
+    "static": {
+      "describe": "Rules only, with the downloaded feeds switched off (local JSON files only). The honest measure of the analysis itself.",
+      "mode": "baseline_only",
+      "static": true
+    },
+    "no_correlation": {
+      "describe": "Rules only, with the correlation rules switched off (signals are only combined by noisy-OR).",
+      "mode": "baseline_only",
+      "correlation": false
+    },
+    "no_age": {
+      "describe": "Rules only, with the domain age removed from every event.",
+      "mode": "baseline_only",
+      "use_age": false
+    },
+    "drop_url_analyzer": {
+      "describe": "Rules only, without the URL analyzer module.",
+      "mode": "baseline_only",
+      "drop_modules": ["url_analyzer"]
+    },
+    "drop_domain_analyzer": {
+      "describe": "Rules only, without the domain analyzer module.",
+      "mode": "baseline_only",
+      "drop_modules": ["domain_analyzer"]
+    },
+    "drop_typosquatting": {
+      "describe": "Rules only, without the typosquatting module.",
+      "mode": "baseline_only",
+      "drop_modules": ["typosquatting"]
+    },
+    "drop_reputation": {
+      "describe": "Rules only, without the reputation module.",
+      "mode": "baseline_only",
+      "drop_modules": ["reputation"]
+    },
+    "policy_advisory": {
+      "describe": "Rules only, then the policy in advisory mode (a person is asked before anything disruptive).",
+      "mode": "baseline_only",
+      "policy": "advisory"
+    },
+    "policy_semi_auto": {
+      "describe": "Rules only, then the policy in semi_auto mode (quarantine is automatic, a block needs certainty).",
+      "mode": "baseline_only",
+      "policy": "semi_auto"
+    },
+    "policy_auto": {
+      "describe": "Rules only, then the policy in auto mode (everything is automatic).",
+      "mode": "baseline_only",
+      "policy": "auto"
+    },
+    "adaptive_semi_auto": {
+      "describe": "The routed pipeline with the policy in semi_auto mode. Needs the local model.",
+      "mode": "adaptive",
+      "policy": "semi_auto"
+    }
+  }
+}

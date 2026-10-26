@@ -40,7 +40,8 @@ flowchart TD
 | 11 | Audit database: hash-chained log, approval queue, actions, feedback cache | Implemented |
 | 12 | AI security tests: injection, bad model answers, poisoning, robustness, evasion | Implemented |
 | 13 | Closing measured gaps: disguised links, look-alike letters, review-queue merging | Implemented |
-| 14-15 | Evaluation, extras | Planned |
+| 14 | Evaluation: datasets, statistics, ablations, workload | Done (tag `phase-14`) |
+| 15-17 | Learned aggregator, MITRE tags (optional), text classifier and sandbox (optional) | Planned |
 
 ## Run locally
 
