@@ -56,7 +56,9 @@ test_json "Nothing in the answer holds a non-ASCII letter or a punycode host" "$
 r=$(send "p13-$RUN-grk" '"https://micr\u03bfsoft-login-secure.xyz/verify"')
 test_json "A Greek omicron is handled the same way" "$r" '.export.final_action == "QUARANTINE"'
 r=$(send "p13-$RUN-wide" '"https://\uff4d\uff49cros0ft-login-secure.xyz/verify"')
-test_json "Full-width letters are read as ordinary letters" "$r" '.export.final_action == "QUARANTINE"'
+plain=$(send "p13-$RUN-plain" '"https://micros0ft-login-secure.xyz/verify"')
+test_json "Full-width letters give exactly the same result as the plain ASCII link" "[$r, $plain]" \
+  '.[0].export.final_action == .[1].export.final_action and ([.[0].export.signals[].signal] | sort) == ([.[1].export.signals[].signal] | sort)'
 r=$(send "p13-$RUN-umlaut" '"https://b\u00fccher-shop.de/produkte?id=5"' 8000)
 test_json "A normal German shop with an umlaut is not flagged" "$r" '.export.final_action == "ALLOW" or .export.final_action == "ALERT"'
 
