@@ -41,7 +41,8 @@ flowchart TD
 | 12 | AI security tests: injection, bad model answers, poisoning, robustness, evasion | Implemented |
 | 13 | Closing measured gaps: disguised links, look-alike letters, review-queue merging | Implemented |
 | 14 | Evaluation: datasets, statistics, ablations, workload | Done (tag `phase-14`) |
-| 15-17 | Learned aggregator, MITRE tags (optional), text classifier and sandbox (optional) | Planned |
+| 15 | Mail ingestion: mail messages, link extraction, one verdict, IMAP poller | Done (tag `phase-15`) |
+| 16-18 | Learned aggregator, MITRE tags (optional), text classifier and sandbox (optional) | Planned |
 
 ## Run locally
 

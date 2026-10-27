@@ -1,0 +1,18 @@
+From: "Account Team" <security-ZZ-SENDER-5521@mail.example>
+To: victim@mail.example
+Subject: ZZ-MARKER-7431 Verify your account now
+Message-ID: <phish-login-001@mail.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Your account will be closed. Verify at http://xn--micrsoft-login-secure-khr.xyz/verify/account
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Your account will be closed.</p>
+<p><a href="http://xn--micrsoft-login-secure-khr.xyz/verify/account">Verify your account</a></p>
+<p><a href="https://en.wikipedia.org/wiki/Phishing">Learn about phishing</a></p></body></html>
+--b1--

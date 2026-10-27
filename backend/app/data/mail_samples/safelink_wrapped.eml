@@ -1,0 +1,9 @@
+From: Billing <billing@mail.example>
+To: victim@mail.example
+Subject: Invoice
+Message-ID: <safelink-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Open your invoice:</p>
+<a href="https://eur01.safelinks.protection.outlook.com/?url=http%3A%2F%2Fxn--micrsoft-login-secure-khr.xyz%2Fverify%2Faccount&amp;data=05%7C01&amp;reserved=0">Invoice</a></body></html>

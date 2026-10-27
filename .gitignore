@@ -43,3 +43,4 @@ backend/app/data/audit/
 backend/app/data/eval/datasets/
 backend/app/data/eval/runs/
 backend/app/data/eval/raw/
+backend/app/data/ingest/

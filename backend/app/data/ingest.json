@@ -1,0 +1,41 @@
+{
+  "version": "1.0",
+  "note": "How a mail message becomes events, and what the mailbox poller does with the verdict. Limits protect the service from huge or hostile messages. Nothing here is tuned on data.",
+  "limits": {
+    "max_message_bytes": 5000000,
+    "max_links": 10,
+    "max_url_length": 2048,
+    "max_parts": 40
+  },
+  "skip_schemes": ["mailto", "tel", "sms", "cid", "about"],
+  "unwrap": {
+    "enabled": true,
+    "max_depth": 3,
+    "wrappers": [
+      {
+        "id": "microsoft_safelinks",
+        "host_suffixes": ["safelinks.protection.outlook.com"],
+        "params": ["url"]
+      },
+      {
+        "id": "google_redirect",
+        "host_suffixes": ["google.com"],
+        "path_prefix": "/url",
+        "params": ["q", "url"]
+      }
+    ]
+  },
+  "verdict_order": ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"],
+  "mailbox": {
+    "folder": "INBOX",
+    "quarantine_folder": "AI-Quarantine",
+    "first_run_messages": 10,
+    "actions": {
+      "ALLOW": "none",
+      "ALERT": "none",
+      "REVIEW": "flag",
+      "QUARANTINE": "move",
+      "BLOCK": "move"
+    }
+  }
+}

@@ -4,6 +4,8 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
@@ -21,6 +23,7 @@ from app.audit import (
 from app.audit import load_config as load_audit_config
 from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
+from app.ingest import IngestError, IngestRequest, assemble, build_events, parse_request, summarize
 from app.intel import store, update
 from app.intel.paths import intel_enabled
 from app.policy import (
@@ -56,7 +59,7 @@ from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.13.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.15.0")
 install_log_redaction()
 
 
@@ -266,6 +269,25 @@ def analyze_audited(event: SecurityEvent, mode: Mode | None = None, policy_mode:
     except PrivacyError:
         raise HTTPException(status_code=500, detail="export blocked by the privacy check")
     return {"export": record, **get_store().record_decision(record)}
+
+
+@app.exception_handler(RequestValidationError)
+def refuse_bad_request(request: Request, error: RequestValidationError):
+    """The standard answer repeats the submitted body. For a mail message that would hand the text back, so say only where and why."""
+    if request.url.path != "/ingest/email":
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(error.errors())})
+    return JSONResponse(status_code=422, content={"detail": [{"loc": list(item["loc"]), "msg": item["msg"]} for item in error.errors()]})
+
+
+@app.post("/ingest/email")
+def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: PolicyMode | None = None):
+    """Take one mail message, analyse every link in it, answer with one verdict. The text is never kept and no link is returned."""
+    try:
+        parsed = parse_request(request)
+    except IngestError as error:
+        raise HTTPException(status_code=error.status, detail=error.message)
+    results = [summarize(event.event_id, analyze_audited(event, mode, policy_mode)) for event in build_events(parsed)]
+    return assemble(parsed, results)
 
 
 @app.get("/audit/status")

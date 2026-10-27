@@ -1,0 +1,11 @@
+From: News <news@mail.example>
+To: reader@mail.example
+Subject: Weekly reading
+Message-ID: <newsletter-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>This week:</p>
+<ul><li><a href="https://en.wikipedia.org/wiki/Python_(programming_language)">Python</a></li>
+<li><a href="https://www.python.org/downloads/">Downloads</a></li>
+<li><a href="mailto:news@mail.example">Write to us</a></li></ul></body></html>

@@ -1,0 +1,214 @@
+{
+  "name": "Phase15 - Mail ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "nothing",
+        "format": "resolved",
+        "options": {}
+      },
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000001",
+      "name": "Mailbox",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mail-ingest",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000002",
+      "name": "Webhook (manual test)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        120
+      ],
+      "webhookId": "6f1d2c1e-0a15-4b15-9a15-000000000011"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/ingest/email?mode=baseline_only",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message_id: $json.messageId || null, html: $json.textHtml || $json.html || null, text: $json.textPlain || $json.text || null }) }}",
+        "options": {
+          "timeout": 400000
+        }
+      },
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000003",
+      "name": "Analyse mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/ingest/email?mode=baseline_only",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 400000
+        }
+      },
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000004",
+      "name": "Analyse posted mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "QUARANTINE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.verdict }}",
+              "rightValue": "BLOCK",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000005",
+      "name": "Dangerous?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000006",
+      "name": "Quarantine or block",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        820,
+        -80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6f1d2c1e-0a15-4b15-9a15-000000000007",
+      "name": "Leave in inbox",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        820,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Mailbox": {
+      "main": [
+        [
+          {
+            "node": "Analyse mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (manual test)": {
+      "main": [
+        [
+          {
+            "node": "Analyse posted mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse mail": {
+      "main": [
+        [
+          {
+            "node": "Dangerous?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyse posted mail": {
+      "main": [
+        [
+          {
+            "node": "Dangerous?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dangerous?": {
+      "main": [
+        [
+          {
+            "node": "Quarantine or block",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leave in inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

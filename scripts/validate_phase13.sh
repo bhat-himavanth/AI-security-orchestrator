@@ -37,7 +37,7 @@ send() {
 }
 
 echo "--- what runs"
-test_json "The API reports version 0.13.0" "$(curl -s --max-time 15 "$API/openapi.json")" '.info.version == "0.13.0"'
+test_json "The API reports version 0.13.0 or later" "$(curl -s --max-time 15 "$API/openapi.json")" '(.info.version | split(".") | .[1] | tonumber) >= 13'
 test_json "The audit status counts joined events" "$(curl -s --max-time 15 "$API/audit/status")" '.merged_events | type == "number"'
 
 echo "--- addresses written as numbers (no domain age given)"

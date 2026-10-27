@@ -124,7 +124,7 @@ out=$(eval "$OLD_EVAL_CMD" 2>&1)
 has "The Phase 6 evaluation tool still works on its sample" "$out" "Events: 16"
 last=$(eval "$EVAL_CMD" 2>/dev/null | tail -1)
 [ "$last" = "Passed: 127   Failed: 0" ] && pass "Attack suites unchanged: 127 checks" || fail "Attack suites (got: $last)"
-test_json "The API is unchanged: version 0.13.0" "$(curl -s --max-time 15 "$API/openapi.json")" '.info.version == "0.13.0"'
+test_json "The API reports version 0.13.0 or later" "$(curl -s --max-time 15 "$API/openapi.json")" '(.info.version | split(".") | .[1] | tonumber) >= 13'
 logs=$(eval "$LOGS_CMD" 2>&1)
 errors=$(grep -c "Traceback\|500 Internal Server Error" <<< "$logs")
 [ "$errors" = "0" ] && pass "No server error and no traceback in the recent API log" || fail "$errors server error(s) in the recent API log"
