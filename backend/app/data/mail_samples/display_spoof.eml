@@ -1,0 +1,9 @@
+Authentication-Results: mx.mail.example; spf=softfail smtp.mailfrom=mailer-notes.example; dkim=none; dmarc=fail header.from=mailer-notes.example
+From: "PayPal Support ZZ-SENDER-8842" <help@mailer-notes.example>
+To: user@mail.example
+Subject: Action needed
+Message-ID: <display-spoof-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Please review your recent activity.

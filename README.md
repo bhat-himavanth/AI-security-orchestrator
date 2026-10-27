@@ -42,6 +42,7 @@ flowchart TD
 | 13 | Closing measured gaps: disguised links, look-alike letters, review-queue merging | Implemented |
 | 14 | Evaluation: datasets, statistics, ablations, workload | Done (tag `phase-14`) |
 | 15 | Mail ingestion: mail messages, link extraction, one verdict, IMAP poller | Done (tag `phase-15`) |
+| 15b | Message-level evidence: link text vs target, sender authentication, Reply-To and display name, attachment names, mail and mailbox audit entries | Done (tag `phase-15b`) |
 | 16-18 | Learned aggregator, MITRE tags (optional), text classifier and sandbox (optional) | Planned |
 
 ## Run locally

@@ -1,0 +1,9 @@
+From: Account Services <service@mail-notes.example>
+To: user@mail.example
+Subject: ZZ-MARKER-8842 Confirm your account
+Message-ID: <text-mismatch-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Please confirm your account:</p>
+<p><a href="https://click.tracker-example.net/c/8842">https://www.paypal.com/account/confirm</a></p></body></html>

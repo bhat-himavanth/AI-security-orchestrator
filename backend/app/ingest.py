@@ -370,6 +370,18 @@ def http_post(api_url: str, raw: bytes, mode: str | None, timeout: float = 900) 
         raise ApiDown(type(error).__name__)
 
 
+def http_report(api_url: str, outcome: dict) -> bool:
+    """Tell the service what was done to a message. The audit token is read the same way the service reads it."""
+    try:
+        from app.audit import api_token, load_config as audit_config
+        request = urllib.request.Request(api_url.rstrip("/") + "/ingest/outcome", data=json.dumps(outcome).encode(),
+                                         headers={"Content-Type": "application/json", audit_config()["auth"]["header"]: api_token()})
+        with urllib.request.urlopen(request, timeout=30):
+            return True
+    except Exception:
+        return False
+
+
 def settings_from_env(env=os.environ) -> dict:
     missing = [name for name in ("IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD") if not env.get(name)]
     if missing:
@@ -433,7 +445,7 @@ def _flag(imap, uid: int) -> bool:
     return typ == "OK"
 
 
-def poll_once(connect, post, found: dict, settings: dict, apply: bool = False, mode: str | None = None, path: Path | None = None, say=print) -> dict:
+def poll_once(connect, post, found: dict, settings: dict, apply: bool = False, mode: str | None = None, path: Path | None = None, say=print, report=None) -> dict:
     """Read new mail, get a verdict for each message, and with apply=True act on the mailbox.
     Stops without marking anything done when the API cannot be reached, so the message is retried."""
     path = path or state_path()
@@ -490,8 +502,10 @@ def poll_once(connect, post, found: dict, settings: dict, apply: bool = False, m
                     if apply and action != "none":
                         done = _move(imap, uid, mailbox["quarantine_folder"]) if action == "move" else _flag(imap, uid)
                         summary["applied"] += int(done)
+                        if report and not report({"message_ref": result["message_ref"], "verdict": verdict, "action": action, "done": bool(done)}):
+                            say("  note: the change could not be recorded in the audit log")
                         note = (note.replace("would ", "") + " done") if done else "FAILED: " + note.replace("would ", "")
-                    say(f"uid {uid}: {result['links_analyzed']} of {result['links_found']} links analysed, verdict {verdict}: {note}"
+                    say(f"uid {uid}: {result['links_analyzed']} of {result['links_found']} links analysed, verdict {verdict}{' (mail rules)' if result.get('verdict_source') == 'mail' else ''}: {note}"
                         + ("" if apply else " (dry run)"))
             if apply:
                 state[key] = {"uidvalidity": validity, "last_uid": uid}
@@ -540,7 +554,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(result, indent=2))
                     continue
                 print(f"{Path(name).name}: {result['links_analyzed']} of {result['links_found']} links analysed, verdict {result['verdict']}"
-                      + (" (no links)" if result["reason"] == "no_links" else ""))
+                      + (" (no links)" if result["reason"] == "no_links" else "")
+                      + (f" [raised by the mail rules: {', '.join(result['mail']['rules'])}]" if result.get("verdict_source") == "mail" else ""))
                 for item in result["results"]:
                     print(f"  {item['event_id']}: {item['final_action']} (queue {item['queue']}, {item['execution']})")
         elif args.command == "deliver":
@@ -556,7 +571,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             settings = settings_from_env()
             while True:
-                summary = poll_once(connect_imap, lambda raw, mode: http_post(args.api, raw, mode), found, settings, args.apply, args.mode)
+                summary = poll_once(connect_imap, lambda raw, mode: http_post(args.api, raw, mode), found, settings, args.apply, args.mode,
+                                    report=lambda outcome: http_report(args.api, outcome))
                 print(f"done: {summary['new']} new, {summary['processed']} analysed, verdicts {summary['verdicts']}, "
                       f"{summary['applied']} changed in the mailbox" + ("" if args.apply else " (dry run: nothing changed, nothing remembered)"))
                 if summary["stopped"] or not args.loop:

@@ -25,6 +25,7 @@ from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.ingest import IngestError, IngestRequest, assemble, build_events, parse_request, summarize
 from app.intel import store, update
+from app.mailsignals import MailboxOutcome, facts_from_request, judge
 from app.intel.paths import intel_enabled
 from app.policy import (
     GovernedOutcome,
@@ -59,7 +60,7 @@ from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.15.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.15.1")
 install_log_redaction()
 
 
@@ -287,7 +288,21 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
     except IngestError as error:
         raise HTTPException(status_code=error.status, detail=error.message)
     results = [summarize(event.event_id, analyze_audited(event, mode, policy_mode)) for event in build_events(parsed)]
-    return assemble(parsed, results)
+    answer = assemble(parsed, results)
+    answer.update(judge(answer["verdict"], facts_from_request(request)))
+    if answer["verdict_source"] == "mail":
+        answer["verdict_event"] = None  # the message was raised by what surrounds the links, not by one link
+    answer["audit"] = get_store().record_mail({
+        "message_ref": answer["message_ref"], "verdict": answer["verdict"], "link_verdict": answer["link_verdict"],
+        "source": answer["verdict_source"], "signals": answer["mail"]["signals"], "rules": answer["mail"]["rules"],
+        "links_found": answer["links_found"], "links_analyzed": answer["links_analyzed"]})
+    return answer
+
+
+@app.post("/ingest/outcome", dependencies=[Depends(require_audit_token)])
+def ingest_outcome(outcome: MailboxOutcome):
+    """The mailbox poller reports a move or a flag, so that the hash-chained log shows what was done to the mail."""
+    return get_store().record_mailbox_action(outcome.message_ref, outcome.verdict, outcome.action, outcome.done)
 
 
 @app.get("/audit/status")

@@ -1,0 +1,18 @@
+From: Accounts <accounts@mail.example>
+To: user@mail.example
+Subject: Invoice
+Message-ID: <attach-exe-001@mail.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b2"
+
+--b2
+Content-Type: text/plain; charset=utf-8
+
+The invoice is attached.
+--b2
+Content-Type: application/octet-stream; name="ZZ-ATTACH-8842 invoice.pdf.exe"
+Content-Disposition: attachment; filename="ZZ-ATTACH-8842 invoice.pdf.exe"
+Content-Transfer-Encoding: base64
+
+TVqQAAMAAAAEAAAA
+--b2--

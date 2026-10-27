@@ -418,6 +418,18 @@ class AuditStore:
         action = self._run_action(action_id) if action_id else None
         return {"audit": {"seq": seq, "hash": digest}, "history": history, "approval": approval, "action": action}
 
+    def record_mail(self, payload: dict) -> dict:
+        """One entry per analysed message: its verdict and which signals and rules gave it. The guard keeps addresses, links and text out."""
+        with self._tx() as conn:
+            seq, digest = self._append(conn, "mail_verdict", payload["message_ref"], payload)
+        return {"seq": seq, "hash": digest}
+
+    def record_mailbox_action(self, message_ref: str, verdict: str, action: str, done: bool) -> dict:
+        """What the mailbox poller did to a message (a move or a flag), so that the log shows it."""
+        with self._tx() as conn:
+            seq, digest = self._append(conn, "mailbox_action", message_ref, {"verdict": verdict, "action": action, "done": done})
+        return {"seq": seq, "hash": digest}
+
     def _queue_approval(self, conn, record_ref: str, target: str | None, queue: str, proposed: str) -> dict:
         """One open item per target, queue and proposed action: later events for the same target join it instead of adding another."""
         if target and self.config.get("dedup", {}).get("enabled", True):

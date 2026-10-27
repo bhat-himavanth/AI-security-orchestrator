@@ -1,0 +1,18 @@
+From: Accounts <accounts@mail.example>
+To: user@mail.example
+Subject: Statement
+Message-ID: <attach-html-001@mail.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b3"
+
+--b3
+Content-Type: text/plain; charset=utf-8
+
+Your statement is attached.
+--b3
+Content-Type: text/html; name="statement.html"
+Content-Disposition: attachment; filename="statement.html"
+Content-Transfer-Encoding: 7bit
+
+<html><body><form action="https://example.org/"></form></body></html>
+--b3--

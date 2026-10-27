@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "note": "Evidence about the message as a whole (the sender, the way links are shown, attachment names) and the rules that may raise the verdict of a message. A rule never lowers a verdict and never gives BLOCK. Nothing here is tuned on data.",
+  "signals": {
+    "mail.link_text_mismatch": "A link shows one domain and leads to another",
+    "mail.link_text_brand_mismatch": "A link shows a known brand's domain and leads elsewhere",
+    "mail.auth_fail": "The receiving server reports a failed SPF, DKIM or DMARC check",
+    "mail.reply_to_differs": "Replies go to another domain than the sender's",
+    "mail.display_name_brand": "The sender's display name names a brand the sender's domain does not belong to",
+    "mail.attachment_executable": "An attachment is a program, script or disk image",
+    "mail.attachment_html": "An attachment is a web page",
+    "mail.attachment_double_extension": "An attachment has a document extension followed by an active one"
+  },
+  "rules": [
+    {"id": "text_mismatch", "all": ["mail.link_text_mismatch"], "action": "ALERT"},
+    {"id": "text_mismatch_risky_link", "all": ["mail.link_text_mismatch"], "link_at_least": "ALERT", "action": "QUARANTINE"},
+    {"id": "brand_text_mismatch", "all": ["mail.link_text_brand_mismatch"], "action": "REVIEW"},
+    {"id": "auth_fail", "all": ["mail.auth_fail"], "action": "ALERT"},
+    {"id": "auth_fail_risky_link", "all": ["mail.auth_fail"], "link_at_least": "ALERT", "action": "QUARANTINE"},
+    {"id": "auth_fail_reply_to", "all": ["mail.auth_fail", "mail.reply_to_differs"], "action": "REVIEW"},
+    {"id": "display_brand", "all": ["mail.display_name_brand"], "action": "REVIEW"},
+    {"id": "display_brand_auth_fail", "all": ["mail.display_name_brand", "mail.auth_fail"], "action": "QUARANTINE"},
+    {"id": "attachment_executable", "all": ["mail.attachment_executable"], "action": "QUARANTINE"},
+    {"id": "attachment_double_extension", "all": ["mail.attachment_double_extension"], "action": "QUARANTINE"},
+    {"id": "attachment_html", "all": ["mail.attachment_html"], "action": "REVIEW"}
+  ],
+  "authentication": {
+    "mechanisms": ["spf", "dkim", "dmarc"],
+    "fail_results": ["fail", "softfail", "permerror"],
+    "trusted_authserv_ids": []
+  },
+  "attachments": {
+    "executable": ["exe", "scr", "com", "pif", "bat", "cmd", "msi", "msp", "js", "jse", "vbs", "vbe", "wsf", "wsh", "ps1", "jar", "lnk", "hta", "cpl", "dll", "reg", "iso", "img", "vhd", "apk", "dmg"],
+    "html": ["html", "htm", "xhtml", "shtml", "svg"],
+    "document": ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "jpg", "jpeg", "png", "gif"]
+  },
+  "limits": {"max_anchor_text": 200, "max_attachments_checked": 50}
+}

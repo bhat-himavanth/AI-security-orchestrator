@@ -1,0 +1,10 @@
+Authentication-Results: mx.mail.example; spf=fail smtp.mailfrom=shipments-update.example; dkim=none; dmarc=fail header.from=shipments-update.example
+From: "Parcel Desk" <desk@shipments-update.example>
+Reply-To: <collect@other-domain.example>
+To: user@mail.example
+Subject: Your parcel
+Message-ID: <auth-fail-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Track it here: https://en.wikipedia.org/wiki/Parcel

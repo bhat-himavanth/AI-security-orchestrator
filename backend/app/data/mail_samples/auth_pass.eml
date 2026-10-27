@@ -1,0 +1,9 @@
+Authentication-Results: mx.mail.example; spf=pass smtp.mailfrom=news.example; dkim=pass header.d=news.example; dmarc=pass header.from=news.example
+From: "News Desk" <desk@news.example>
+To: user@mail.example
+Subject: Weekly
+Message-ID: <auth-pass-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><a href="https://en.wikipedia.org/wiki/News">en.wikipedia.org</a></body></html>
