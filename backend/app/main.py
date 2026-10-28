@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
 from app.aggregator import AggregatorError, score_event
 from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
+from app.attack import AttackError, TagRequest, analyze_event as attack_event, audit_summary, overview as attack_overview, tag_request
 from app.audit import (
     AuditError,
     DecideRequest,
@@ -61,7 +62,7 @@ from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.16.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.17.0")
 install_log_redaction()
 
 
@@ -280,6 +281,32 @@ def analyze_learned(event: SecurityEvent, model: str | None = None):
         return score_event(event, model)
     except AggregatorError as error:
         raise HTTPException(status_code=error.status, detail=error.message)
+
+
+@app.post("/analyze/attack")
+def analyze_attack(event: SecurityEvent):
+    """Advisory: the ATT&CK techniques the evidence for one event is consistent with. It decides nothing and stores nothing."""
+    return attack_event(event)
+
+
+@app.post("/attack/tag")
+def attack_tag(request: TagRequest):
+    """Tag findings you already have (signals, correlation rules, mail rules), for example the ones in a mail verdict."""
+    try:
+        return tag_request(request.signals, request.correlations, request.mail_rules)
+    except AttackError as error:
+        raise HTTPException(status_code=error.status, detail=error.message)
+
+
+@app.get("/attack")
+def attack_catalog():
+    return attack_overview()
+
+
+@app.get("/attack/summary")
+def attack_summary(limit: int = 500):
+    """Which techniques the stored decisions and mail verdicts point to. Derived on request; nothing is written."""
+    return audit_summary(limit)
 
 
 @app.exception_handler(RequestValidationError)

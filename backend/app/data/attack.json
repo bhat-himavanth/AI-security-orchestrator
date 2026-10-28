@@ -1,0 +1,182 @@
+{
+  "version": "1.0",
+  "note": "Maps what the pipeline finds to MITRE ATT&CK techniques. A hand-written judgement, checked against the official ATT&CK data with 'python -m app.attack verify', and measured on labelled data with 'python -m app.attack dataset'. A tag says the evidence is consistent with a technique; it is not proof that the technique was used.",
+  "attack": {"version": "20.0", "domain": "enterprise-attack", "checked": "2026-10-28"},
+  "relations": {
+    "direct": "The signal is a defining property of the technique as ATT&CK describes it. One such signal makes the tag 'observed'.",
+    "supporting": "The signal is often seen with the technique but also in harmless traffic. Alone it makes the tag 'suspected'."
+  },
+  "tactics": [
+    {"id": "TA0043", "shortname": "reconnaissance", "name": "Reconnaissance"},
+    {"id": "TA0042", "shortname": "resource-development", "name": "Resource Development"},
+    {"id": "TA0001", "shortname": "initial-access", "name": "Initial Access"},
+    {"id": "TA0002", "shortname": "execution", "name": "Execution"},
+    {"id": "TA0005", "shortname": "stealth", "name": "Stealth"}
+  ],
+  "techniques": {
+    "T1583.001": {"name": "Domains", "parent": "Acquire Infrastructure", "tactics": ["resource-development"]},
+    "T1598.003": {"name": "Spearphishing Link", "parent": "Phishing for Information", "tactics": ["reconnaissance"]},
+    "T1566.001": {"name": "Spearphishing Attachment", "parent": "Phishing", "tactics": ["initial-access"]},
+    "T1566.002": {"name": "Spearphishing Link", "parent": "Phishing", "tactics": ["initial-access"]},
+    "T1204.001": {"name": "Malicious Link", "parent": "User Execution", "tactics": ["execution"]},
+    "T1204.002": {"name": "Malicious File", "parent": "User Execution", "tactics": ["execution"]},
+    "T1027.006": {"name": "HTML Smuggling", "parent": "Obfuscated Files or Information", "tactics": ["stealth"]},
+    "T1036.007": {"name": "Double File Extension", "parent": "Masquerading", "tactics": ["stealth"]},
+    "T1684.001": {"name": "Impersonation", "parent": "Social Engineering", "tactics": ["stealth"]},
+    "T1684.002": {"name": "Email Spoofing", "parent": "Social Engineering", "tactics": ["stealth"]}
+  },
+  "signals": {
+    "brand.impersonation": [
+      {"technique": "T1684.001", "relation": "supporting", "why": "The link imitates a known brand's domain."},
+      {"technique": "T1583.001", "relation": "supporting", "why": "Look-alike domains are registered by the attacker to make such links."}
+    ],
+    "domain.suspicious_tld": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "Cheap or free top-level domains are favoured for throw-away attacker domains."}
+    ],
+    "domain.age_recent": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "A domain registered in the last days is typical of attacker infrastructure."}
+    ],
+    "domain.age_new": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "A domain registered in the last weeks is typical of attacker infrastructure."}
+    ],
+    "domain.age_young": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "A domain registered in the last months can be attacker infrastructure."}
+    ],
+    "url.punycode": [
+      {"technique": "T1684.001", "relation": "supporting", "why": "An internationalised host can show letters that look like a trusted name."},
+      {"technique": "T1583.001", "relation": "supporting", "why": "Homograph domains must be registered by the attacker."}
+    ],
+    "url.many_hyphens": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "Hosts built from many hyphenated words are typical of made-up look-alike names."}
+    ],
+    "url.deep_subdomains": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "Long chains of labels push a trusted name into the subdomain part of an attacker's domain."}
+    ],
+    "url.credential_word": [
+      {"technique": "T1598.003", "relation": "supporting", "why": "Words such as login or verify are used to lure the reader into entering credentials."}
+    ],
+    "url.credential_words": [
+      {"technique": "T1598.003", "relation": "supporting", "why": "Several credential-related words in one link strengthen the lure."}
+    ],
+    "url.ip_host": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "A link to a bare IP address needs the user to click through to a server with no registered name."}
+    ],
+    "url.userinfo": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "An @ sign hides the real host behind a trusted-looking name in front of it."}
+    ],
+    "url.shortener": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "A shortened link hides where the user is sent."}
+    ],
+    "url.odd_port": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "A web server on a non-standard port is typical of a quickly set up attacker server."}
+    ],
+    "rep.malicious_url": [
+      {"technique": "T1204.001", "relation": "direct", "why": "A threat feed lists this exact URL as malicious: it is a malicious link."}
+    ],
+    "rep.malicious_domain": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "A threat feed lists the domain as malicious, so links to it are likely malicious links."}
+    ],
+    "rep.host_listed": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "The host serves URLs that a threat feed lists as malicious."}
+    ],
+    "mail.link_text_mismatch": [
+      {"technique": "T1566.002", "relation": "supporting", "why": "A link that shows one domain and leads to another is how a spearphishing link is disguised. Tracking links do the same."}
+    ],
+    "mail.link_text_brand_mismatch": [
+      {"technique": "T1566.002", "relation": "supporting", "why": "A link that shows a known brand's domain and leads elsewhere is a disguised link."},
+      {"technique": "T1684.001", "relation": "supporting", "why": "It borrows the brand's name to look trustworthy."}
+    ],
+    "mail.auth_fail": [
+      {"technique": "T1684.002", "relation": "supporting", "why": "Failed SPF, DKIM or DMARC checks are what a forged sender looks like. Misconfigured senders fail them too."}
+    ],
+    "mail.display_name_brand": [
+      {"technique": "T1684.001", "relation": "direct", "why": "The sender's name claims a brand that the sender's domain does not belong to: the sender impersonates the brand."}
+    ],
+    "mail.attachment_executable": [
+      {"technique": "T1566.001", "relation": "supporting", "why": "A program, script or disk image is attached to a message."},
+      {"technique": "T1204.002", "relation": "supporting", "why": "Such a file needs the user to open it."}
+    ],
+    "mail.attachment_html": [
+      {"technique": "T1566.001", "relation": "supporting", "why": "A web page is attached to a message."},
+      {"technique": "T1027.006", "relation": "supporting", "why": "An attached page can build its payload in the browser (HTML smuggling). Most attached pages do not."}
+    ],
+    "mail.attachment_double_extension": [
+      {"technique": "T1036.007", "relation": "direct", "why": "A document extension followed by an active one is the double file extension technique itself."},
+      {"technique": "T1566.001", "relation": "supporting", "why": "The file is attached to a message."},
+      {"technique": "T1204.002", "relation": "supporting", "why": "It is made to be opened by the user."}
+    ]
+  },
+  "correlations": {
+    "new_domain_impersonation": [
+      {"technique": "T1684.001", "relation": "supporting", "why": "A brand look-alike on a freshly registered domain."},
+      {"technique": "T1583.001", "relation": "supporting", "why": "The domain was registered recently for this purpose."}
+    ],
+    "impersonation_credential_lure": [
+      {"technique": "T1684.001", "relation": "supporting", "why": "A brand look-alike."},
+      {"technique": "T1598.003", "relation": "supporting", "why": "Its link asks for credentials."}
+    ],
+    "new_domain_credential_lure": [
+      {"technique": "T1583.001", "relation": "supporting", "why": "A freshly registered domain."},
+      {"technique": "T1598.003", "relation": "supporting", "why": "Its link carries credential-related words."}
+    ],
+    "shortener_hides_destination": [
+      {"technique": "T1204.001", "relation": "supporting", "why": "The link hides its destination."}
+    ],
+    "insecure_credential_lure": [
+      {"technique": "T1598.003", "relation": "supporting", "why": "A credential-related link that is not even encrypted."}
+    ]
+  },
+  "mail_rules": {
+    "text_mismatch": [
+      {"technique": "T1566.002", "relation": "supporting", "why": "The link text and the link target differ."}
+    ],
+    "text_mismatch_risky_link": [
+      {"technique": "T1566.002", "relation": "supporting", "why": "The link text and the link target differ."},
+      {"technique": "T1204.001", "relation": "supporting", "why": "The target was itself rated risky."}
+    ],
+    "brand_text_mismatch": [
+      {"technique": "T1566.002", "relation": "supporting", "why": "The link shows a brand's domain and leads elsewhere."},
+      {"technique": "T1684.001", "relation": "supporting", "why": "It borrows the brand's name."}
+    ],
+    "auth_fail": [
+      {"technique": "T1684.002", "relation": "supporting", "why": "The sender could not be authenticated."}
+    ],
+    "auth_fail_risky_link": [
+      {"technique": "T1684.002", "relation": "supporting", "why": "The sender could not be authenticated."},
+      {"technique": "T1566.002", "relation": "supporting", "why": "The message carries a link rated risky."}
+    ],
+    "auth_fail_reply_to": [
+      {"technique": "T1684.002", "relation": "supporting", "why": "The sender could not be authenticated and replies are diverted."}
+    ],
+    "display_brand": [
+      {"technique": "T1684.001", "relation": "direct", "why": "The display name claims a brand the domain does not belong to."}
+    ],
+    "display_brand_auth_fail": [
+      {"technique": "T1684.001", "relation": "direct", "why": "The display name claims a brand the domain does not belong to."},
+      {"technique": "T1684.002", "relation": "supporting", "why": "The sender could not be authenticated either."}
+    ],
+    "attachment_executable": [
+      {"technique": "T1566.001", "relation": "supporting", "why": "A program, script or disk image is attached."},
+      {"technique": "T1204.002", "relation": "supporting", "why": "It needs the user to open it."}
+    ],
+    "attachment_double_extension": [
+      {"technique": "T1036.007", "relation": "direct", "why": "A document extension followed by an active one."},
+      {"technique": "T1204.002", "relation": "supporting", "why": "It is made to be opened by the user."}
+    ],
+    "attachment_html": [
+      {"technique": "T1566.001", "relation": "supporting", "why": "A web page is attached."},
+      {"technique": "T1027.006", "relation": "supporting", "why": "An attached page can smuggle a payload."}
+    ]
+  },
+  "unmapped": {
+    "signals": {
+      "url.not_https": "Plain HTTP is common on harmless sites. No technique describes it.",
+      "url.long": "Long URLs also come from tracking and search pages. ATT&CK has no technique for URL length.",
+      "url.malformed": "A broken URL is a parsing problem, not an adversary behaviour.",
+      "url.non_web_scheme": "Schemes such as data or javascript are handled by the URL checks; ATT&CK has no technique for the scheme itself.",
+      "mail.reply_to_differs": "Diverted replies are a mail-handling oddity. They reach ATT&CK only together with failed authentication (mail rule auth_fail_reply_to)."
+    },
+    "correlations": {},
+    "mail_rules": {}
+  }
+}
