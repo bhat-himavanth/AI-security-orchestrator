@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "note": "Settings of the learned aggregator. The model learns how to combine the signals of the cheap modules from labelled examples; the hand-set rules stay the reference. Nothing here is tuned on the test split.",
+  "exclude_modules": ["reputation"],
+  "features": {"age_cap_days": 3650, "count_cap": 6},
+  "training": {
+    "folds": 5,
+    "l2_grid": [0.001, 0.01, 0.1, 1.0, 10.0],
+    "max_iterations": 30,
+    "tolerance": 0.000001,
+    "max_rows": 20000,
+    "min_rows_per_class": 20,
+    "seed": 1
+  },
+  "targets": {"ALERT": 0.15, "REVIEW": 0.05, "QUARANTINE": 0.01},
+  "keep_rule_action_for": ["rep.malicious_url", "rep.malicious_domain"],
+  "default_model": "",
+  "top_contributions": 5
+}

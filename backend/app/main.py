@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
+from app.aggregator import AggregatorError, score_event
 from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
 from app.audit import (
     AuditError,
@@ -60,7 +61,7 @@ from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.15.1")
+app = FastAPI(title="AI Security Orchestrator API", version="0.16.0")
 install_log_redaction()
 
 
@@ -270,6 +271,15 @@ def analyze_audited(event: SecurityEvent, mode: Mode | None = None, policy_mode:
     except PrivacyError:
         raise HTTPException(status_code=500, detail="export blocked by the privacy check")
     return {"export": record, **get_store().record_decision(record)}
+
+
+@app.post("/analyze/learned")
+def analyze_learned(event: SecurityEvent, model: str | None = None):
+    """Advisory: what a trained aggregator and the hand-set rules each say about one event. It decides nothing and stores nothing."""
+    try:
+        return score_event(event, model)
+    except AggregatorError as error:
+        raise HTTPException(status_code=error.status, detail=error.message)
 
 
 @app.exception_handler(RequestValidationError)

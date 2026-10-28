@@ -43,7 +43,8 @@ flowchart TD
 | 14 | Evaluation: datasets, statistics, ablations, workload | Done (tag `phase-14`) |
 | 15 | Mail ingestion: mail messages, link extraction, one verdict, IMAP poller | Done (tag `phase-15`) |
 | 15b | Message-level evidence: link text vs target, sender authentication, Reply-To and display name, attachment names, mail and mailbox audit entries | Done (tag `phase-15b`) |
-| 16-18 | Learned aggregator, MITRE tags (optional), text classifier and sandbox (optional) | Planned |
+| 16 | Learned aggregator: logistic regression trained on the train split, judged on the test split against the hand-set rules and tuned rules, with a shuffled-label control | Done (tag `phase-16`) |
+| 17-18 | MITRE ATT&CK tags (optional), text classifier and sandbox (optional) | Planned |
 
 ## Run locally
 
