@@ -14,8 +14,9 @@ from email import policy
 from email.utils import parseaddr
 from html.parser import HTMLParser
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app import textclf
 from app.decision import Action
 from app.ingest import IngestRequest, load_config as load_ingest_config, unwrap
 from app.security_modules.utils import load_data, parse_url, split_host
@@ -67,6 +68,7 @@ class Facts:
     """What was found. Names of signals and counts only."""
     signals: set = field(default_factory=set)
     counts: dict = field(default_factory=lambda: {"anchors_checked": 0, "link_text_mismatches": 0, "attachments_checked": 0})
+    text: dict | None = None  # what the text model said (its score and band), or why it said nothing
 
 
 # ---------- the text of links ----------
@@ -201,6 +203,29 @@ def attachment_signals(message, rules: dict, facts: Facts) -> None:
             facts.signals.add("mail.attachment_double_extension")
 
 
+# ---------- the wording ----------
+
+def text_signals(score: dict, facts: Facts) -> None:
+    """The bands of the text model as signals. A strong band is a like band as well, so a rule for 'like' also fires on 'strong'."""
+    facts.text = {key: score.get(key) for key in ("scored", "reason", "score", "band", "model")}
+    if score.get("band") in ("like", "strong"):
+        facts.signals.add("mail.text_phishing_like")
+    if score.get("band") == "strong":
+        facts.signals.add("mail.text_phishing_strong")
+
+
+def text_facts(extract, facts: Facts) -> None:
+    """Score the words of the message when a model is installed. Without a model, or when the words cannot be read, the other evidence still decides."""
+    model, problem = textclf.live_model()
+    if model is None:
+        facts.text = {"scored": False, "reason": problem, "score": None, "band": None, "model": None}
+        return
+    try:
+        text_signals(textclf.score_extracted(extract(), model), facts)
+    except Exception:
+        facts.text = {"scored": False, "reason": "unreadable", "score": None, "band": None, "model": model.name}
+
+
 # ---------- putting it together ----------
 
 def _brands() -> dict:
@@ -222,6 +247,7 @@ def facts_from_message(raw: bytes, rules: dict | None = None) -> Facts:
     auth_signals(message, rules, facts)
     sender_signals(message, brands, facts)
     attachment_signals(message, rules, facts)
+    text_facts(lambda: textclf.text_of_message(message), facts)
     return facts
 
 
@@ -237,6 +263,7 @@ def facts_from_request(request: IngestRequest, rules: dict | None = None) -> Fac
             return Facts()
     facts = Facts()  # a tool that split the message gives no headers and no attachments: only the links' text can be checked
     link_text_signals([request.html] if request.html else [], rules, load_ingest_config(), _brands(), facts)
+    text_facts(lambda: textclf.parts_text(request.text, request.html), facts)
     return facts
 
 
@@ -254,7 +281,34 @@ def judge(link_verdict: str, facts: Facts, rules: dict | None = None) -> dict:
         if order.index(rule["action"]) > order.index(verdict):
             verdict, source = rule["action"], "mail"
     return {"verdict": verdict, "verdict_source": source, "link_verdict": link_verdict,
-            "mail": {"signals": sorted(facts.signals), "rules": matched, "counts": facts.counts}}
+            "mail": {"signals": sorted(facts.signals), "rules": matched, "counts": facts.counts, **({"text": facts.text} if facts.text is not None else {})}}
+
+
+class TextRequest(BaseModel):
+    """A subject and the text and/or HTML of a message, to be scored by the text model. Nothing of it is kept."""
+    model_config = ConfigDict(extra="forbid")
+    subject: str = Field(default="", max_length=2000)
+    text: str | None = Field(default=None, max_length=2_000_000)
+    html: str | None = Field(default=None, max_length=2_000_000)
+
+    @model_validator(mode="after")
+    def something_to_read(self):
+        if not ((self.text or "").strip() or (self.html or "").strip()):
+            raise ValueError("give text or html")
+        return self
+
+
+def analyze_text(request: TextRequest, model_name: str | None = None) -> dict:
+    """Advisory: what the text model says about a message, and the verdict the mail rules would give from the words alone."""
+    extracted = textclf.compose(request.subject, [request.text] if request.text else [], [request.html] if request.html else [])
+    model = textclf.load_model(model_name) if model_name else None
+    score = textclf.score_extracted(extracted, model)
+    facts = Facts()
+    text_signals(score, facts)
+    outcome = judge(load_ingest_config()["verdict_order"][0], facts)
+    return {"text": {key: score[key] for key in ("scored", "reason", "score", "band", "tokens", "model", "truncated")},
+            "signals": sorted(facts.signals), "rules": outcome["mail"]["rules"], "verdict_from_words": outcome["verdict"],
+            "note": "Advisory only: this endpoint decides nothing and stores nothing. The text is not returned."}
 
 
 class MailboxOutcome(BaseModel):

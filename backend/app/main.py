@@ -27,7 +27,7 @@ from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.ingest import IngestError, IngestRequest, assemble, build_events, parse_request, summarize
 from app.intel import store, update
-from app.mailsignals import MailboxOutcome, facts_from_request, judge
+from app.mailsignals import MailboxOutcome, TextRequest, analyze_text, facts_from_request, judge
 from app.intel.paths import intel_enabled
 from app.policy import (
     GovernedOutcome,
@@ -61,8 +61,9 @@ from app.security_eval import corpus as attack_corpus
 from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
 from app.signals import SIGNALS
+from app.textclf import TextError, status as text_status
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.17.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.18.0")
 install_log_redaction()
 
 
@@ -309,10 +310,27 @@ def attack_summary(limit: int = 500):
     return audit_summary(limit)
 
 
+@app.exception_handler(TextError)
+def text_error_handler(request: Request, error: TextError):
+    return JSONResponse(status_code=error.status, content={"detail": error.message})
+
+
+@app.post("/analyze/text")
+def analyze_message_text(request: TextRequest, model: str | None = None):
+    """Advisory: what the text model says about the wording of a message. It decides nothing, stores nothing and returns none of the text."""
+    return analyze_text(request, model)
+
+
+@app.get("/text/status")
+def text_model_status():
+    """Whether the text layer is active: the installed model, its fingerprint and the false-positive targets of its two bands."""
+    return text_status()
+
+
 @app.exception_handler(RequestValidationError)
 def refuse_bad_request(request: Request, error: RequestValidationError):
     """The standard answer repeats the submitted body. For a mail message that would hand the text back, so say only where and why."""
-    if request.url.path != "/ingest/email":
+    if request.url.path not in ("/ingest/email", "/analyze/text"):
         return JSONResponse(status_code=422, content={"detail": jsonable_encoder(error.errors())})
     return JSONResponse(status_code=422, content={"detail": [{"loc": list(item["loc"]), "msg": item["msg"]} for item in error.errors()]})
 

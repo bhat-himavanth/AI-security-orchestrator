@@ -92,7 +92,9 @@ def test_catalog() -> None:
     check("Every technique ID has the form T1234 or T1234.567", all(attack.TECHNIQUE_ID.match(key) for key in FOUND["techniques"]))
     check("Every risk signal is mapped or has a reason for having no technique",
           all(name in FOUND["signals"] or name in FOUND["unmapped"]["signals"] for name in KNOWN["signals"]))
-    check("Every correlation rule and every mail rule is mapped", set(KNOWN["correlations"]) == set(FOUND["correlations"]) and set(KNOWN["mail_rules"]) == set(FOUND["mail_rules"]))
+    check("Every correlation rule and every mail rule is mapped or has a reason for having no technique",
+          set(KNOWN["correlations"]) == set(FOUND["correlations"]) | set(FOUND["unmapped"]["correlations"])
+          and set(KNOWN["mail_rules"]) == set(FOUND["mail_rules"]) | set(FOUND["unmapped"]["mail_rules"]))
     check("The mail signals are part of what can be mapped", {"mail.auth_fail", "mail.display_name_brand"} <= KNOWN["signals"])
     check("Benign, gap and neutral signals are not part of what can be mapped",
           not any(signal.id in KNOWN["signals"] for signal in SIGNALS.values() if signal.direction != Direction.RISK))
@@ -209,8 +211,9 @@ def test_tagging() -> None:
     check("No findings give no tags and the ATT&CK version", empty["tags"] == [] and empty["tactics"] == [] and empty["attack_version"] == "20.0")
     check("Every risk signal alone gives at least one tag, or is one of the excused signals",
           all((attack.tag([name])["tags"] != []) == (name in FOUND["signals"]) for name in KNOWN["signals"]))
-    check("Every correlation rule and every mail rule alone gives at least one tag",
-          all(attack.tag(correlations=[name])["tags"] for name in KNOWN["correlations"]) and all(attack.tag(mail_rules=[name])["tags"] for name in KNOWN["mail_rules"]))
+    check("Every correlation rule and every mail rule alone gives at least one tag, or is one of the excused rules",
+          all(bool(attack.tag(correlations=[name])["tags"]) == (name in FOUND["correlations"]) for name in KNOWN["correlations"])
+          and all(bool(attack.tag(mail_rules=[name])["tags"]) == (name in FOUND["mail_rules"]) for name in KNOWN["mail_rules"]))
     double = attack.tag(["mail.attachment_double_extension"])
     check("A double file extension is an observed T1036.007", by(double, "T1036.007")["status"] == "observed")
     check("The same attachment also supports T1566.001 and T1204.002, only as suspected", {t["technique"]: t["status"] for t in double["tags"]} == {"T1566.001": "suspected", "T1204.002": "suspected", "T1036.007": "observed"})
@@ -502,7 +505,7 @@ def test_command_line() -> None:
     code, text = run("catalog")
     check("catalog lists the tactics with their techniques", code == 0 and "Stealth (TA0005)" in text and "T1684.001" in text)
     code, text = run("coverage")
-    check("coverage lists what has no technique, with the reason", code == 0 and "no technique: url.long" in text and "signals: 24 mapped, 5 without a technique (of 29)" in text)
+    check("coverage lists what has no technique, with the reason", code == 0 and "no technique: url.long" in text and "signals: 24 mapped, 7 without a technique (of 31)" in text)
     code, text = run("explain", "T1036.007")
     check("explain takes a technique and lists what points to it", code == 0 and "mail.attachment_double_extension (direct)" in text and "mail rule attachment_double_extension (direct)" in text)
     code, text = run("explain", "brand.impersonation")

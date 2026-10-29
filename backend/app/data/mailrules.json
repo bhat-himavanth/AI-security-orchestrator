@@ -9,7 +9,9 @@
     "mail.display_name_brand": "The sender's display name names a brand the sender's domain does not belong to",
     "mail.attachment_executable": "An attachment is a program, script or disk image",
     "mail.attachment_html": "An attachment is a web page",
-    "mail.attachment_double_extension": "An attachment has a document extension followed by an active one"
+    "mail.attachment_double_extension": "An attachment has a document extension followed by an active one",
+    "mail.text_phishing_like": "The wording reads like phishing (a text model; about 2 in 100 legitimate training messages score this high)",
+    "mail.text_phishing_strong": "The wording reads strongly like phishing (a text model; about 2 in 1000 legitimate training messages score this high)"
   },
   "rules": [
     {"id": "text_mismatch", "all": ["mail.link_text_mismatch"], "action": "ALERT"},
@@ -22,7 +24,11 @@
     {"id": "display_brand_auth_fail", "all": ["mail.display_name_brand", "mail.auth_fail"], "action": "QUARANTINE"},
     {"id": "attachment_executable", "all": ["mail.attachment_executable"], "action": "QUARANTINE"},
     {"id": "attachment_double_extension", "all": ["mail.attachment_double_extension"], "action": "QUARANTINE"},
-    {"id": "attachment_html", "all": ["mail.attachment_html"], "action": "REVIEW"}
+    {"id": "attachment_html", "all": ["mail.attachment_html"], "action": "REVIEW"},
+    {"id": "text_like", "all": ["mail.text_phishing_like"], "action": "ALERT"},
+    {"id": "text_strong", "all": ["mail.text_phishing_strong"], "action": "REVIEW"},
+    {"id": "text_like_risky_link", "all": ["mail.text_phishing_like"], "link_at_least": "ALERT", "action": "QUARANTINE"},
+    {"id": "text_like_auth_fail", "all": ["mail.text_phishing_like", "mail.auth_fail"], "action": "REVIEW"}
   ],
   "authentication": {
     "mechanisms": ["spf", "dkim", "dmarc"],

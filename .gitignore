@@ -45,3 +45,5 @@ backend/app/data/eval/runs/
 backend/app/data/eval/raw/
 backend/app/data/ingest/
 backend/app/data/eval/models/
+backend/app/data/eval/text/
+backend/app/data/eval/textmodels/

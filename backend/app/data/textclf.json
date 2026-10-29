@@ -1,0 +1,41 @@
+{
+  "version": "1.0",
+  "note": "Settings of the message-text classifier (Phase 18). Nothing here is tuned on data except what the training run itself chooses (the regularisation and the two cut-offs); those are stored in the model file, not here.",
+  "live": {
+    "enabled": true,
+    "model": "mail"
+  },
+  "text": {
+    "max_chars": 20000,
+    "max_html_chars": 400000,
+    "min_tokens": 12,
+    "drop_quoted_lines": true
+  },
+  "features": {
+    "ngrams": [1, 2],
+    "min_df": 3,
+    "max_df_share": 0.5,
+    "max_features": 30000,
+    "max_token_length": 30
+  },
+  "training": {
+    "seed": 1,
+    "folds": 3,
+    "l2_grid": [0.00001, 0.0001, 0.001],
+    "epochs": 10,
+    "learning_rate": 0.5,
+    "balanced": true,
+    "max_rows": 20000,
+    "min_rows_per_class": 50
+  },
+  "bands": {
+    "like": 0.02,
+    "strong": 0.002
+  },
+  "novelty": {
+    "similar_at": 0.9,
+    "novel_below": 0.8,
+    "candidate_terms": 12,
+    "max_test_docs": 2000
+  }
+}

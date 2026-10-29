@@ -174,9 +174,16 @@
       "url.long": "Long URLs also come from tracking and search pages. ATT&CK has no technique for URL length.",
       "url.malformed": "A broken URL is a parsing problem, not an adversary behaviour.",
       "url.non_web_scheme": "Schemes such as data or javascript are handled by the URL checks; ATT&CK has no technique for the scheme itself.",
-      "mail.reply_to_differs": "Diverted replies are a mail-handling oddity. They reach ATT&CK only together with failed authentication (mail rule auth_fail_reply_to)."
+      "mail.reply_to_differs": "Diverted replies are a mail-handling oddity. They reach ATT&CK only together with failed authentication (mail rule auth_fail_reply_to).",
+      "mail.text_phishing_like": "A score on the wording says the message resembles phishing mail. It does not say how the attacker delivers it or what it asks for, so no technique can be named from it.",
+      "mail.text_phishing_strong": "The same wording score at a stricter cut-off. It resembles phishing mail without naming a technique."
     },
     "correlations": {},
-    "mail_rules": {}
+    "mail_rules": {
+      "text_like": "Raised by the wording score alone; a score names no technique.",
+      "text_strong": "Raised by the wording score alone; a score names no technique.",
+      "text_like_risky_link": "The risky link is tagged through its own signals; the wording score adds no technique.",
+      "text_like_auth_fail": "Failed authentication is tagged through its own signal; the wording score adds no technique."
+    }
   }
 }
