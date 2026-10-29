@@ -60,10 +60,11 @@ from app.security_eval import SUITES as SECURITY_SUITES
 from app.security_eval import corpus as attack_corpus
 from app.security_eval import robustness_cases
 from app.security_modules.registry import REGISTRY
+from app.sandbox import DetonateRequest, SandboxError, analyze_url, sandbox_facts, status as sandbox_status
 from app.signals import SIGNALS
 from app.textclf import TextError, status as text_status
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.18.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.19.0")
 install_log_redaction()
 
 
@@ -327,6 +328,23 @@ def text_model_status():
     return text_status()
 
 
+@app.exception_handler(SandboxError)
+def sandbox_error_handler(request: Request, error: SandboxError):
+    return JSONResponse(status_code=error.status, content={"detail": error.message})
+
+
+@app.post("/sandbox/detonate", dependencies=[Depends(require_audit_token)])
+def sandbox_detonate(request: DetonateRequest):
+    """Advisory: open one address in the sandbox and report the signals and the verdict from the page alone. It makes the server fetch an address, so it needs the audit token."""
+    return analyze_url(request)
+
+
+@app.get("/sandbox/status")
+def sandbox_layer_status():
+    """Whether the sandbox layer is on and reachable, which links it opens, and how much of the hourly budget is used."""
+    return sandbox_status()
+
+
 @app.exception_handler(RequestValidationError)
 def refuse_bad_request(request: Request, error: RequestValidationError):
     """The standard answer repeats the submitted body. For a mail message that would hand the text back, so say only where and why."""
@@ -344,7 +362,9 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
         raise HTTPException(status_code=error.status, detail=error.message)
     results = [summarize(event.event_id, analyze_audited(event, mode, policy_mode)) for event in build_events(parsed)]
     answer = assemble(parsed, results)
-    answer.update(judge(answer["verdict"], facts_from_request(request)))
+    facts = facts_from_request(request)
+    sandbox_facts(parsed.links, results, facts, judge(answer["verdict"], facts)["verdict"])  # grey-zone links only, and only when SANDBOX_ENABLED=true
+    answer.update(judge(answer["verdict"], facts))
     if answer["verdict_source"] == "mail":
         answer["verdict_event"] = None  # the message was raised by what surrounds the links, not by one link
     answer["audit"] = get_store().record_mail({

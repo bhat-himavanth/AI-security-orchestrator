@@ -104,6 +104,20 @@
       {"technique": "T1036.007", "relation": "direct", "why": "A document extension followed by an active one is the double file extension technique itself."},
       {"technique": "T1566.001", "relation": "supporting", "why": "The file is attached to a message."},
       {"technique": "T1204.002", "relation": "supporting", "why": "It is made to be opened by the user."}
+    ],
+    "mail.sandbox_credential_form": [
+      {"technique": "T1598.003", "relation": "supporting", "why": "A link leads to a page that asks for a password. Harvesting credentials through a linked page is the technique, but harmless sign-in pages look the same."}
+    ],
+    "mail.sandbox_brand_login": [
+      {"technique": "T1598.003", "relation": "direct", "why": "A sign-in page that names a brand and is not on the brand's domains is a credential-harvesting page."},
+      {"technique": "T1684.001", "relation": "supporting", "why": "It borrows the brand's name to look trustworthy."}
+    ],
+    "mail.sandbox_cross_domain_form": [
+      {"technique": "T1598.003", "relation": "direct", "why": "A password form that hands the password to another site collects credentials for someone else."}
+    ],
+    "mail.sandbox_download_executable": [
+      {"technique": "T1204.002", "relation": "supporting", "why": "The link delivers a program or script that the user would have to run."},
+      {"technique": "T1566.002", "relation": "supporting", "why": "The program is delivered through a link in a message."}
     ]
   },
   "correlations": {
@@ -166,6 +180,20 @@
     "attachment_html": [
       {"technique": "T1566.001", "relation": "supporting", "why": "A web page is attached."},
       {"technique": "T1027.006", "relation": "supporting", "why": "An attached page can smuggle a payload."}
+    ],
+    "sandbox_credential_form": [
+      {"technique": "T1598.003", "relation": "supporting", "why": "A grey-zone link leads to a page asking for a password."}
+    ],
+    "sandbox_brand_login": [
+      {"technique": "T1598.003", "relation": "direct", "why": "A brand's sign-in page on a domain that is not the brand's."},
+      {"technique": "T1684.001", "relation": "supporting", "why": "It borrows the brand's name."}
+    ],
+    "sandbox_cross_domain_form": [
+      {"technique": "T1598.003", "relation": "direct", "why": "The password is sent to another site."}
+    ],
+    "sandbox_download_executable": [
+      {"technique": "T1204.002", "relation": "supporting", "why": "The link delivers a program or script."},
+      {"technique": "T1566.002", "relation": "supporting", "why": "Delivered through a link in a message."}
     ]
   },
   "unmapped": {

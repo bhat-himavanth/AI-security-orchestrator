@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "note": "Layer 4: which links are opened in the sandbox and how often. Opening a link tells its owner that someone looked, so the sandbox opens few links: only those the cheaper layers already rate in the grey zone, at most a few per message and per hour. Nothing here is tuned on data.",
+  "detonate_when": ["ALERT", "REVIEW"],
+  "max_per_message": 2,
+  "budget_per_hour": 30,
+  "cache_minutes": 60,
+  "strip_query": true,
+  "connect_seconds": 3,
+  "request_seconds": 60
+}

@@ -15,3 +15,32 @@ services:
     image: python:3.12-slim
     command: sh -c "pip install --no-cache-dir -q pymap==0.36.7 && exec pymap --host 0.0.0.0 --port 143 --no-tls dict --demo-data --demo-user checker --demo-password checkerpass"
     restart: unless-stopped
+
+# Phase 19: the sandbox (Layer 4), a container with a browser that opens suspicious links.
+# It sits on its own network (sandbox_net), which only the API also joins, so it cannot reach n8n or the mail server.
+# The API asks it for a visit only when SANDBOX_ENABLED=true (put it in the .env file or set it in the shell before 'docker compose up').
+  api:
+    environment:
+      - SANDBOX_ENABLED=${SANDBOX_ENABLED:-false}
+      - SANDBOX_URL=http://sandbox:8090
+    networks:
+      - default
+      - sandbox_net
+  sandbox:
+    build:
+      context: ./backend
+      dockerfile: sandboxd.Dockerfile
+    init: true
+    restart: unless-stopped
+    networks:
+      - sandbox_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 1.5
+    pids_limit: 300
+    shm_size: 512m
+networks:
+  sandbox_net: {}

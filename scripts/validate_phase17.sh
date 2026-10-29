@@ -55,7 +55,7 @@ test_json "It holds 10 techniques, each with a link to attack.mitre.org" "$cat" 
 test_json "The retired IDs T1656 and T1672 are not in it (ATT&CK 20 moved them under T1684)" "$cat" '[.techniques[].technique] | (index("T1656") == null) and (index("T1672") == null) and (index("T1684.001") != null)'
 test_json "It lists the findings that have no technique, with a reason" "$cat" '.unmapped.signals | has("url.long") and has("url.not_https") and has("mail.reply_to_differs")'
 test_text "catalog (command line) lists Stealth with the impersonation technique" "$($ATT_CMD catalog 2>&1)" "Stealth \(TA0005\)"
-test_text "coverage (command line) counts 24 mapped signals and 7 without a technique" "$($ATT_CMD coverage 2>&1)" "signals: 24 mapped, 7 without a technique \(of 31\)"
+test_text "coverage (command line) counts 28 mapped signals and 7 without a technique" "$($ATT_CMD coverage 2>&1)" "signals: 28 mapped, 7 without a technique \(of 35\)"
 test_text "explain says why a double file extension is a direct signal" "$($ATT_CMD explain T1036.007 2>&1)" "mail.attachment_double_extension \(direct\)"
 
 echo "--- the comparison with the official ATT&CK data"

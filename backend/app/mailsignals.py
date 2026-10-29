@@ -69,6 +69,7 @@ class Facts:
     signals: set = field(default_factory=set)
     counts: dict = field(default_factory=lambda: {"anchors_checked": 0, "link_text_mismatches": 0, "attachments_checked": 0})
     text: dict | None = None  # what the text model said (its score and band), or why it said nothing
+    sandbox: dict | None = None  # how many links were opened in the sandbox and what came of it (counts only); None while the layer is off
 
 
 # ---------- the text of links ----------
@@ -281,7 +282,8 @@ def judge(link_verdict: str, facts: Facts, rules: dict | None = None) -> dict:
         if order.index(rule["action"]) > order.index(verdict):
             verdict, source = rule["action"], "mail"
     return {"verdict": verdict, "verdict_source": source, "link_verdict": link_verdict,
-            "mail": {"signals": sorted(facts.signals), "rules": matched, "counts": facts.counts, **({"text": facts.text} if facts.text is not None else {})}}
+            "mail": {"signals": sorted(facts.signals), "rules": matched, "counts": facts.counts, **({"text": facts.text} if facts.text is not None else {}),
+                     **({"sandbox": facts.sandbox} if facts.sandbox is not None else {})}}
 
 
 class TextRequest(BaseModel):

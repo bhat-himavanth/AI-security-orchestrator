@@ -1,0 +1,9 @@
+From: "Account Desk" <desk@account-desk.example>
+To: user@mail.example
+Subject: ZZ-SBX-4471 Please confirm your sign-in
+Message-ID: <sandbox-ip-link-001@mail.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+We could not confirm your last sign-in. Open this page to check it:
+http://1.1.1.1/login

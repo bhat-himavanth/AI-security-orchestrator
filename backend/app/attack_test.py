@@ -104,7 +104,7 @@ def test_catalog() -> None:
     check("The display name of a sub-technique is 'Parent: Name'", attack.display_name(FOUND["techniques"]["T1566.002"]) == "Phishing: Spearphishing Link")
     check("A technique link points at attack.mitre.org with a slash for the sub-technique", attack.technique_url("T1566.002") == "https://attack.mitre.org/techniques/T1566/002/")
     check("Direct signals are few and named on purpose", sorted(name for name, links in FOUND["signals"].items() if any(l["relation"] == "direct" for l in links))
-          == ["mail.attachment_double_extension", "mail.display_name_brand", "rep.malicious_url"])
+          == ["mail.attachment_double_extension", "mail.display_name_brand", "mail.sandbox_brand_login", "mail.sandbox_cross_domain_form", "rep.malicious_url"])
 
 
 def test_broken_catalogs() -> None:
@@ -505,7 +505,7 @@ def test_command_line() -> None:
     code, text = run("catalog")
     check("catalog lists the tactics with their techniques", code == 0 and "Stealth (TA0005)" in text and "T1684.001" in text)
     code, text = run("coverage")
-    check("coverage lists what has no technique, with the reason", code == 0 and "no technique: url.long" in text and "signals: 24 mapped, 7 without a technique (of 31)" in text)
+    check("coverage lists what has no technique, with the reason", code == 0 and "no technique: url.long" in text and "signals: 28 mapped, 7 without a technique (of 35)" in text)
     code, text = run("explain", "T1036.007")
     check("explain takes a technique and lists what points to it", code == 0 and "mail.attachment_double_extension (direct)" in text and "mail rule attachment_double_extension (direct)" in text)
     code, text = run("explain", "brand.impersonation")

@@ -11,7 +11,11 @@
     "mail.attachment_html": "An attachment is a web page",
     "mail.attachment_double_extension": "An attachment has a document extension followed by an active one",
     "mail.text_phishing_like": "The wording reads like phishing (a text model; about 2 in 100 legitimate training messages score this high)",
-    "mail.text_phishing_strong": "The wording reads strongly like phishing (a text model; about 2 in 1000 legitimate training messages score this high)"
+    "mail.text_phishing_strong": "The wording reads strongly like phishing (a text model; about 2 in 1000 legitimate training messages score this high)",
+    "mail.sandbox_credential_form": "A link rated in the grey zone leads to a page with a visible password field (seen in the sandbox)",
+    "mail.sandbox_brand_login": "Such a page names a known brand and is not on that brand's domains (seen in the sandbox)",
+    "mail.sandbox_cross_domain_form": "Such a page sends the password to another site than its own (seen in the sandbox)",
+    "mail.sandbox_download_executable": "Opening a link rated in the grey zone starts the download of a program, script or disk image (seen in the sandbox)"
   },
   "rules": [
     {"id": "text_mismatch", "all": ["mail.link_text_mismatch"], "action": "ALERT"},
@@ -28,7 +32,11 @@
     {"id": "text_like", "all": ["mail.text_phishing_like"], "action": "ALERT"},
     {"id": "text_strong", "all": ["mail.text_phishing_strong"], "action": "REVIEW"},
     {"id": "text_like_risky_link", "all": ["mail.text_phishing_like"], "link_at_least": "ALERT", "action": "QUARANTINE"},
-    {"id": "text_like_auth_fail", "all": ["mail.text_phishing_like", "mail.auth_fail"], "action": "REVIEW"}
+    {"id": "text_like_auth_fail", "all": ["mail.text_phishing_like", "mail.auth_fail"], "action": "REVIEW"},
+    {"id": "sandbox_credential_form", "all": ["mail.sandbox_credential_form"], "action": "REVIEW"},
+    {"id": "sandbox_brand_login", "all": ["mail.sandbox_brand_login"], "action": "QUARANTINE"},
+    {"id": "sandbox_cross_domain_form", "all": ["mail.sandbox_credential_form", "mail.sandbox_cross_domain_form"], "action": "QUARANTINE"},
+    {"id": "sandbox_download_executable", "all": ["mail.sandbox_download_executable"], "action": "QUARANTINE"}
   ],
   "authentication": {
     "mechanisms": ["spf", "dkim", "dmarc"],
