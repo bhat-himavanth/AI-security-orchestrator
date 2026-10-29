@@ -47,6 +47,7 @@ flowchart TD
 | 17 | MITRE ATT&CK tags: every finding mapped to ATT&CK 20 techniques, checked against the official data, with audit log and dataset reports and Navigator layers | Done (tag `phase-17`) |
 | 18 | Message-text classifier (Layer 3): TF-IDF and logistic regression on the visible words, two bands set by a false-positive budget, honest-measurement tools; on real archives it fits them but flagged 85% of the author's own mail, so no live model is installed | Done (tag `phase-18`) |
 | 19 | Sandbox (Layer 4): a separate Chromium container behind a pinned egress proxy opens grey-zone links and reports facts about the page; four rules; off by default | Done (tag `phase-19`) |
+| 19b | Two repairs: sandbox brand rule asks whether the brand is prominent; Gmail label filter and dropped terms for the text model. Retrained on own modern mail: 1.9% of held-out own mail flagged (was 85%); text layer left off | 173 + 38 unit, 49 browser, 13 live | `phase-19b` | [doc](docs/phase-19b-documentation.md) |
 
 ## Run locally
 

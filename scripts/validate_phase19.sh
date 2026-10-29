@@ -151,7 +151,7 @@ else
 
   echo "--- the container"
   out=$($SELFTEST_CMD 2>&1 | tail -1)
-  [ "$out" = "Passed: 43   Failed: 0" ] && pass "Browser self-test inside the sandbox container: 43 checks" || fail "Browser self-test (got: $out)"
+  [ "$out" = "Passed: 49   Failed: 0" ] && pass "Browser self-test inside the sandbox container: 49 checks" || fail "Browser self-test (got: $out)"
   if [ "$CONTAINER_CHECKS" = "1" ]; then
     test_text "The browser runs as an unprivileged user" "$($SANDBOX_EXEC id -u 2>&1 | tr -d '\r')" "^10001$"
     test_text "The container holds the sandbox package and nothing else of the project" "$($SANDBOX_EXEC ls /srv/app 2>&1 | tr '\r\n' '  ')" "^(__init__.py sandboxd|sandboxd __init__.py) *$"
@@ -194,7 +194,7 @@ fi
 
 echo "--- offline suites and the server"
 last=$($UNIT_CMD 2>&1 | tail -1)
-[ "$last" = "Passed: 169   Failed: 0" ] && pass "Sandbox layer unit tests: 169 checks" || fail "Sandbox layer unit tests (got: $last)"
+[ "$last" = "Passed: 173   Failed: 0" ] && pass "Sandbox layer unit tests: 173 checks" || fail "Sandbox layer unit tests (got: $last)"
 last=$($ATTACK_UNIT_CMD 2>&1 | tail -1)
 [ "$last" = "Passed: 142   Failed: 0" ] && pass "ATT&CK unit tests still pass: 142 checks (the catalog accepted the new findings)" || fail "ATT&CK unit tests (got: $last)"
 last=$($MAIL_UNIT_CMD 2>&1 | tail -1)

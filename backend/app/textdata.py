@@ -5,6 +5,7 @@ its label, its source, its split (train or test), a digest of its words, its tex
 
 A source SPEC is  kind:path?option=value&option=value  (put it in quotes). Kinds:
     mbox    one file holding many messages:               mbox:app/data/eval/raw/phishing3.mbox?label=phishing&source=nazario
+                                                          a Gmail Takeout file: add &include=Inbox&exclude=Spam,Trash (labels; see 'labels')
     folder  a folder of message files (any depth):        folder:app/data/eval/raw/easy_ham?label=benign&source=spamassassin[&limit=3000]
     csv     a table with the text and a label per row:    csv:app/data/eval/raw/mails.csv?text=Email Text&label=Email Type&phish=phishing email&benign=safe email[&subject=COL][&source=NAME]
 """
@@ -18,6 +19,8 @@ import random
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
+from email.parser import BytesHeaderParser
+from email.policy import default as default_policy
 from urllib.parse import parse_qsl
 
 from app import experiment, stats, textclf, textsynth
@@ -56,6 +59,30 @@ def parse_spec(spec: str) -> tuple[str, str, dict]:
     kind, rest = spec.split(":", 1)
     path, _, query = rest.partition("?")
     return kind.strip().lower(), path.strip(), dict(parse_qsl(query))
+
+
+def gmail_labels(raw: bytes) -> set[str]:
+    """The labels Gmail wrote into a message of a Takeout export (header X-Gmail-Labels), in lower case. Empty if there is none."""
+    try:
+        value = BytesHeaderParser(policy=default_policy).parsebytes(raw[:100_000]).get("X-Gmail-Labels")
+    except Exception:
+        return set()
+    return {part.strip().strip('"').lower() for part in str(value or "").replace("\n", " ").split(",") if part.strip()}
+
+
+def print_labels(path: str, limit: int | None = None) -> None:
+    """Which labels a Takeout mbox holds and how many messages carry each (one message can carry several)."""
+    counts, total, none = Counter(), 0, 0
+    for _, raw in iter_messages(path, limit, 1, True):
+        total += 1
+        found = gmail_labels(raw)
+        counts.update(found)
+        none += not found
+    print(f"{total} messages" + (f" (a sample of {limit})" if limit else ""))
+    for label, count in counts.most_common():
+        print(f"  {count:>7}  {label}")
+    if none:
+        print(f"  {none:>7}  (no X-Gmail-Labels header)")
 
 
 def label_words(value: str) -> set[str]:
@@ -114,7 +141,13 @@ def read_messages(path: str, options: dict, config: dict, mbox: bool | None = No
     if label not in ("phishing", "benign"):
         raise ValueError("this source needs label=phishing or label=benign")
     rows, skipped = [], Counter()
+    include, exclude = label_words(options.get("include", "")), label_words(options.get("exclude", ""))  # Gmail labels, e.g. include=Inbox&exclude=Spam,Trash
     for _, raw in iter_messages(path, int(options["limit"]) if options.get("limit") else None, int(options.get("seed", 1)), mbox):
+        if include or exclude:
+            found = gmail_labels(raw)
+            if (include and not found & include) or found & exclude:
+                skipped["label filter"] += 1
+                continue
         try:
             extracted = textclf.message_text(raw, config)
         except Exception:

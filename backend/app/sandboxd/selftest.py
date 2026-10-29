@@ -22,7 +22,11 @@ from app.sandboxd.guard import allowed_for_tests
 
 passed = failed = 0
 SIGN_IN = "<html><head><title>Sign in to your PayPal account</title></head><body><h1>Welcome back</h1><form method=post action=/collect><input name=u><input type=password name=p><button>Log in</button></form></body></html>"
+FORM = "<form method=post action=/collect><input name=u><input type=password name=p><button>Log in</button></form>"
 PAGES = {
+    "/ribbon": ("text/html", "<html><head><title>Staff portal</title></head><body><a href='/x'><img alt='Fork me on PayPal' width=60 height=20></a><h1>Sign in</h1>" + FORM + "<footer>We accept PayPal</footer></body></html>"),
+    "/logo": ("text/html", "<html><head><title>Sign in</title></head><body><form method=post action=/collect><img alt='PayPal' width=80 height=20><input name=u><input type=password name=p></form></body></html>"),
+    "/headline": ("text/html", "<html><head><title>Sign in</title></head><body><h1>Apple ID</h1>" + FORM + "</body></html>"),
     "/plain": ("text/html", "<html><title>Quarterly report</title><body><p>Nothing to enter here.</p><a href='/x'>more</a></body></html>"),
     "/login": ("text/html", SIGN_IN),
     "/hidden": ("text/html", "<html><title>Hello</title><body><form><input type=password style='display:none'></form></body></html>"),
@@ -117,6 +121,12 @@ def main() -> int:
     check("A visible password field is counted", login["password_fields"] == 1)
     check("A brand named in the page title is reported", login["brands_mentioned"] == ["paypal"])
     check("A form that stays on the same host names that host", login["form_hosts"] == ["127.0.0.1"])
+    check("The brand of the title is prominent", login["brands_prominent"] == ["paypal"])
+    check("A page without a password field has no prominent brand", plain["brands_prominent"] == [])
+    ribbon = visit("/ribbon")
+    check("A brand named only in a ribbon and a footer is mentioned but not prominent", ribbon["password_fields"] == 1 and ribbon["brands_mentioned"] == ["paypal"] and ribbon["brands_prominent"] == [])
+    check("A brand named by a logo inside the sign-in box is prominent", visit("/logo")["brands_prominent"] == ["paypal"])
+    check("A brand named in the page heading is prominent", visit("/headline")["brands_prominent"] == ["apple"])
     check("A hidden password field is not counted", visit("/hidden")["password_fields"] == 0)
     cross = visit("/cross")
     check("A form that sends somewhere else names that other host", cross["form_hosts"] == ["collector.invalid"])
@@ -124,6 +134,7 @@ def main() -> int:
     check("A sign-in form built by a script is found", visit("/scripted")["password_fields"] == 1)
     framed = visit("/framed")
     check("A sign-in form inside a frame is found", framed["password_fields"] == 1 and framed["brands_mentioned"] == ["paypal"])
+    check("... and the brand in its title is prominent", framed["brands_prominent"] == ["paypal"])
     check("The frame is counted", framed["iframes"] == 1)
 
     hops = visit("/hop1")

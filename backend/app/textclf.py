@@ -2,7 +2,8 @@
 
     python -m app.textclf models
     python -m app.textclf show NAME [--top 25]
-    python -m app.textclf train CORPUS [--name NAME]
+    python -m app.textclf train CORPUS [--name NAME] [--drop-terms word,word,...]
+    python -m app.textclf labels FILE.mbox [--limit N]                           (the Gmail labels in a Takeout export, with counts)
     python -m app.textclf score PATH [PATH ...] [--model NAME] [--each] [--list-flagged]
                                     (PATH: a .eml file, a folder of messages or an mbox file; prints scores and bands, never the text)
     python -m app.textclf inspect FILE.csv                                      (columns and label values of a text table)
@@ -85,6 +86,9 @@ def validate_settings(found: dict) -> None:
         raise ValueError("features.ngrams must be [1] or [1, 2]")
     if features["min_df"] < 1 or not 0 < features["max_df_share"] <= 1 or not 100 <= features["max_features"] <= 200_000 or not 3 <= features["max_token_length"] <= 80:
         raise ValueError("features: min_df at least 1, max_df_share in (0, 1], max_features 100 to 200000, max_token_length 3 to 80")
+    drop = features.get("drop_terms", [])
+    if not isinstance(drop, list) or len(drop) > 500 or not all(isinstance(word, str) and word == word.lower() and word.strip() and " " not in word for word in drop):
+        raise ValueError("features.drop_terms must be a list of at most 500 single words in lower case")
     training = found["training"]
     if training["folds"] < 2 or not training["l2_grid"] or min(training["l2_grid"]) <= 0:
         raise ValueError("training needs at least 2 folds and a list of positive l2 values")
@@ -261,6 +265,8 @@ def build_vocabulary(documents: list[list[str]], features: dict) -> tuple[list[s
         counts.update(pairs)
     ceiling = features["max_df_share"] * total
     kept = [(term, count) for term, count in counts.items() if features["min_df"] <= count <= ceiling]
+    dropped = set(features.get("drop_terms", []))  # words that name a corpus rather than phishing (a domain, a first name, a list footer)
+    kept = [(term, count) for term, count in kept if not dropped & set(term.split())]
     kept.sort(key=lambda item: (-item[1], item[0]))
     kept = kept[: features["max_features"]]
     vocabulary = [term for term, _ in kept]
@@ -533,6 +539,7 @@ def train(rows: list[dict], corpus: str, corpus_digest: str = "", shuffle_seed: 
             "corpus": corpus, "corpus_sha256": corpus_digest, "rows": len(chosen), "phishing": sum(labels), "benign": len(labels) - sum(labels),
             "terms": len(vocabulary), "l2": chosen_entry["l2"], "by_l2": table, "folds": training["folds"], "epochs": training["epochs"],
             "balanced": training["balanced"], "seed": training["seed"], "labels_shuffled": shuffle_seed is not None,
+            "drop_terms": sorted(features.get("drop_terms", [])),
             "out_of_fold_auc": chosen_entry["auc"],
             "out_of_fold_recall": {band: round(sum(p > cuts[band] for p in phishing) / len(phishing), 4) if phishing else None for band in BANDS},
             "seconds": round(time.perf_counter() - started, 2), "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -613,6 +620,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = commands.add_parser("train")
     sub.add_argument("corpus")
     sub.add_argument("--name")
+    sub.add_argument("--drop-terms", default="", help="comma-separated words kept out of the vocabulary (a name, a domain, a list footer)")
+    sub = commands.add_parser("labels")
+    sub.add_argument("file")
+    sub.add_argument("--limit", type=int)
     sub = commands.add_parser("score")
     sub.add_argument("paths", nargs="+")
     sub.add_argument("--model")
@@ -670,6 +681,10 @@ def main(argv: list[str] | None = None) -> int:
             print_model(args.name, load_model(args.name).data, args.top)
         elif args.command == "train":
             rows = [row for row in textdata.read_corpus(args.corpus) if row["split"] == "train"]
+            dropped = sorted({word.strip().lower() for word in args.drop_terms.split(",") if word.strip()})
+            if dropped:
+                config = {**config, "features": {**config["features"], "drop_terms": dropped}}
+                validate_settings(config)
             data = train(rows, args.corpus, textdata.corpus_digest(args.corpus), config=config)
             name = args.name or f"{args.corpus}.text"
             path = save_model(name, data)
@@ -679,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
             score_command(args.paths, args.model, args.each, args.list_flagged, textdata)
         elif args.command == "inspect":
             textdata.inspect_csv(args.file)
+        elif args.command == "labels":
+            textdata.print_labels(args.file, args.limit)
         elif args.command == "synth":
             if not 0 < args.test_fraction < 1:
                 raise ValueError("--test-fraction must be between 0 and 1")

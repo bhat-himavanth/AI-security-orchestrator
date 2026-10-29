@@ -128,7 +128,8 @@ def reduce(observation: dict, brands: dict, executable: list[str]) -> dict:
     form = status == "ok" and int(observation.get("password_fields") or 0) > 0
     host = (observation.get("final_host") or "").lower()
     belongs = lambda name: any(host == domain or host.endswith("." + domain) for domain in brands.get(name, []))
-    brand_login = form and any(name in brands and not belongs(name) for name in observation.get("brands_mentioned", []))
+    named = observation["brands_prominent"] if "brands_prominent" in observation else observation.get("brands_mentioned", [])  # prominent: title, headings, the sign-in box
+    brand_login = form and any(name in brands and not belongs(name) for name in named)
     other_hosts = form and final is not None and any(registered(item) != final for item in observation.get("form_hosts", []))
     download = bool(observation.get("download")) and (observation.get("download_ext") or "") in executable
     return {"status": status, "reached": status in ("ok", "download"), "credential_form": form, "brand_login": brand_login,

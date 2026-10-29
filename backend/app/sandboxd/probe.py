@@ -37,7 +37,15 @@ READ_PAGE = """() => {
   const meta = [...document.querySelectorAll('meta[property="og:site_name"], meta[name="application-name"]')].map(m => m.content || '');
   const alts = [...document.querySelectorAll('img[alt]')].slice(0, 30).map(i => i.alt);
   const words = [document.title, document.body ? document.body.innerText.slice(0, 20000) : '', meta.join(' '), alts.join(' ')].join(' ').toLowerCase();
-  return {visible_password_fields: secret.filter(shown).length, form_actions: forms.map(f => f.action || location.href), words: words,
+  // Where a brand counts: the title, the site name, the headings, and the sign-in box itself (its text and the alt text of its images).
+  // A brand named elsewhere (a footer, a 'fork me on' ribbon, a 'pay with' button) does not make a page an imitation of it.
+  const box = input => { let el = input.closest('form'); if (el) return el;
+    el = input.parentElement; for (let i = 0; el && el.parentElement && i < 4; i++, el = el.parentElement) { if ((el.innerText || '').length > 600) break; } return el; };
+  const boxes = secret.filter(shown).map(box).filter(Boolean).slice(0, 3);
+  const heads = [...document.querySelectorAll('h1, h2')].filter(shown).slice(0, 6).map(h => h.innerText.slice(0, 200));
+  const inside = boxes.map(b => (b.innerText || '').slice(0, 600) + ' ' + [...b.querySelectorAll('img[alt]')].map(i => i.alt).join(' '));
+  const lead = [document.title, meta.join(' '), heads.join(' '), inside.join(' ')].join(' ').toLowerCase();
+  return {visible_password_fields: secret.filter(shown).length, form_actions: forms.map(f => f.action || location.href), words: words, lead: lead,
           iframes: document.querySelectorAll('iframe').length};
 }"""
 TYPE_EXTENSIONS = {"application/pdf": "pdf", "application/zip": "zip", "application/x-msdownload": "exe", "application/vnd.microsoft.portable-executable": "exe"}
@@ -45,7 +53,7 @@ TYPE_EXTENSIONS = {"application/pdf": "pdf", "application/zip": "zip", "applicat
 
 def blank(status: str, reason: str = "") -> dict:
     return {"status": status, "reason": reason, "http_status": None, "content_type": None, "final_host": None, "redirects": 0, "hosts": 0,
-            "requests": 0, "blocked": 0, "password_fields": 0, "form_hosts": [], "brands_mentioned": [], "iframes": 0,
+            "requests": 0, "blocked": 0, "password_fields": 0, "form_hosts": [], "brands_mentioned": [], "brands_prominent": [], "iframes": 0,
             "download": False, "download_ext": None, "elapsed_ms": 0}
 
 
@@ -147,7 +155,7 @@ def run(job: dict, allow=frozenset(), resolver=None) -> dict:
                         pass  # a page that never goes quiet is still read
                     out["content_type"] = state["main_type"]
                     if out["content_type"] in (None, "text/html", "application/xhtml+xml"):
-                        words, form_hosts = "", set()
+                        words, lead, form_hosts = "", "", set()
                         for frame in page.frames[:MAX_FRAMES]:
                             try:
                                 seen = frame.evaluate(READ_PAGE)
@@ -156,10 +164,12 @@ def run(job: dict, allow=frozenset(), resolver=None) -> dict:
                             out["password_fields"] += seen["visible_password_fields"]
                             out["iframes"] += seen["iframes"] if frame == page.main_frame else 0
                             words += " " + seen["words"]
+                            lead += " " + seen["lead"]
                             if seen["visible_password_fields"]:
                                 form_hosts |= {host for host in map(host_of, seen["form_actions"]) if host}
                         out["form_hosts"] = sorted(form_hosts)
                         out["brands_mentioned"] = mentioned(words, brands)
+                        out["brands_prominent"] = mentioned(lead, brands) if out["password_fields"] else []
                 out["final_host"] = host_of(page.url) if out["status"] in ("ok", "download") and page.url.startswith("http") else None
                 kept = state["attachment"] if state["attachment"] is not None else state["download"]
                 if kept is None and out["status"] == "download":
