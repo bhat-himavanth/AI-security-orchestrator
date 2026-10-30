@@ -1,0 +1,45 @@
+{
+  "version": "1.0",
+  "note": "Settings for the final evaluation of the mail pipeline. A family is the group of mail signals that one part of the code produces; the evaluation switches families on and off to measure what each adds. Nothing here is tuned on data.",
+  "families": {
+    "link_text": {
+      "describe": "What a link says it is against where it leads",
+      "offline": true,
+      "signals": ["mail.link_text_mismatch", "mail.link_text_brand_mismatch"]
+    },
+    "authentication": {
+      "describe": "SPF, DKIM and DMARC results written by the receiving server",
+      "offline": true,
+      "signals": ["mail.auth_fail"]
+    },
+    "sender": {
+      "describe": "The sender: reply-to domain and display name against the sending domain",
+      "offline": true,
+      "signals": ["mail.reply_to_differs", "mail.display_name_brand"]
+    },
+    "attachments": {
+      "describe": "Attachment names: programs, web pages, double extensions",
+      "offline": true,
+      "signals": ["mail.attachment_executable", "mail.attachment_html", "mail.attachment_double_extension"]
+    },
+    "text": {
+      "describe": "The words of the message (the text classifier of Phase 18)",
+      "offline": true,
+      "signals": ["mail.text_phishing_like", "mail.text_phishing_strong"]
+    },
+    "sandbox": {
+      "describe": "What a grey-zone link does when it is opened (Phase 19). Needs live pages, so it cannot be replayed on stored mail",
+      "offline": false,
+      "signals": ["mail.sandbox_credential_form", "mail.sandbox_brand_login", "mail.sandbox_cross_domain_form", "mail.sandbox_download_executable"]
+    }
+  },
+  "operating_points": {
+    "alert_or_higher": ["ALERT", "REVIEW", "QUARANTINE", "BLOCK"],
+    "review_or_higher": ["REVIEW", "QUARANTINE", "BLOCK"],
+    "quarantine_or_higher": ["QUARANTINE", "BLOCK"]
+  },
+  "default_point": "review_or_higher",
+  "bootstrap": {"reps": 300, "seed": 1},
+  "progress_every": 500,
+  "small_class_warning": 100
+}
