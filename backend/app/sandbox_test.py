@@ -295,6 +295,7 @@ def main() -> int:
     folder = tempfile.mkdtemp()
     os.environ["AUDIT_DB_FILE"], os.environ["AUDIT_TOKEN_FILE"] = f"{folder}/audit.db", f"{folder}/api.token"
     os.environ["INTEL_ENABLED"] = "false"
+    os.environ["EVAL_DIR"] = folder  # no text model of the live system may change the verdicts under test
     from app import audit, main as service_app
     from app.adaptive import Mode
     audit.reset_default_store()

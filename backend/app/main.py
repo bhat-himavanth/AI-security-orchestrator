@@ -23,6 +23,7 @@ from app.audit import (
     get_store,
 )
 from app.audit import load_config as load_audit_config
+from app.dashboard import router as dashboard_router
 from app.decision import Decision, decide_baseline
 from app.fusion import FusedEvidence, FuseRequest, fuse
 from app.ingest import IngestError, IngestRequest, assemble, build_events, parse_request, summarize
@@ -64,7 +65,8 @@ from app.sandbox import DetonateRequest, SandboxError, analyze_url, sandbox_fact
 from app.signals import SIGNALS
 from app.textclf import TextError, status as text_status
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.19.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.21.0")
+app.include_router(dashboard_router)
 install_log_redaction()
 
 

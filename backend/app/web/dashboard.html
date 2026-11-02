@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Security Orchestrator: Dashboard</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5f6b7a; --line: #dfe3ea; --accent: #2f6fdb; --accent-ink: #ffffff;
+  --ok: #1f8a5b; --warn: #b7791f; --bad: #c0392b; --chip: #eef1f6;
+  --ALLOW: #2e9e6b; --ALERT: #d9a521; --REVIEW: #e8832a; --QUARANTINE: #d1443f; --BLOCK: #7b2d8e; --OTHER: #8792a2;
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --panel: #1b212b; --ink: #e8ecf2; --muted: #9aa6b6; --line: #2c3442; --accent: #6ea0ff; --accent-ink: #0d1117;
+  --ok: #46c08a; --warn: #e0a84a; --bad: #ef6f62; --chip: #252d3a;
+  --ALLOW: #46c08a; --ALERT: #e5b53b; --REVIEW: #f09a4a; --QUARANTINE: #ee6a63; --BLOCK: #b86fcf; --OTHER: #8792a2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --panel: #1b212b; --ink: #e8ecf2; --muted: #9aa6b6; --line: #2c3442; --accent: #6ea0ff; --accent-ink: #0d1117;
+    --ok: #46c08a; --warn: #e0a84a; --bad: #ef6f62; --chip: #252d3a;
+    --ALLOW: #46c08a; --ALERT: #e5b53b; --REVIEW: #f09a4a; --QUARANTINE: #ee6a63; --BLOCK: #b86fcf; --OTHER: #8792a2;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .grow { flex: 1; }
+header label { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input, select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+textarea { width: 100%; min-height: 150px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+button { background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px 0; }
+nav button { border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; color: var(--muted); }
+nav button[aria-selected="true"] { background: var(--panel); color: var(--ink); font-weight: 600; border-color: var(--line); }
+main { padding: 0 16px 40px; }
+section.tab { display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 0 8px 8px 8px; padding: 16px; }
+section.tab.active { display: block; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px; }
+.tile { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--bg); }
+.tile .n { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.tile .l { color: var(--muted); font-size: 12px; }
+.tile.attention { border-color: var(--REVIEW); }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel); min-width: 0; }
+.card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+.card .sub { color: var(--muted); font-size: 12px; margin: -4px 0 8px; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; background: var(--OTHER); }
+.badge.ALLOW { background: var(--ALLOW); } .badge.ALERT { background: var(--ALERT); color: #1c2330; } .badge.REVIEW { background: var(--REVIEW); }
+.badge.QUARANTINE { background: var(--QUARANTINE); } .badge.BLOCK { background: var(--BLOCK); }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--chip); border: 1px solid var(--line); margin: 2px 4px 2px 0; }
+.chip.risk { border-color: var(--QUARANTINE); } .chip.benign { border-color: var(--ALLOW); } .chip.gap { border-color: var(--ALERT); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--OTHER); margin-right: 5px; }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.hbar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr 44px; gap: 6px; align-items: center; margin: 3px 0; font-size: 12px; }
+.hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar .track { background: var(--chip); border-radius: 4px; height: 12px; overflow: hidden; }
+.hbar .fill { height: 100%; background: var(--accent); }
+.hbar .v { text-align: right; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin-top: 6px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--c, var(--OTHER)); }
+.hist { display: flex; align-items: flex-end; gap: 3px; height: 110px; }
+.hist div { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 1px; position: relative; }
+.histlabels { display: flex; gap: 3px; font-size: 10px; color: var(--muted); }
+.histlabels span { flex: 1; text-align: center; }
+.gauge { background: var(--chip); border-radius: 6px; height: 14px; overflow: hidden; }
+.gauge div { height: 100%; background: var(--ok); }
+.gauge.warn div { background: var(--warn); } .gauge.bad div { background: var(--bad); }
+.ci { position: relative; min-width: 110px; height: 16px; background: var(--chip); border-radius: 4px; }
+.ci .whisk { position: absolute; top: 7px; height: 2px; background: var(--ink); opacity: .6; }
+.ci .pt { position: absolute; top: 2px; width: 4px; height: 12px; background: var(--accent); border-radius: 2px; transform: translateX(-2px); }
+.ci.bad .pt { background: var(--QUARANTINE); }
+.pipeline { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+.stage { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--bg); }
+.stage h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.stage .big { font-size: 20px; font-weight: 700; }
+.checks { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.check { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 12px; cursor: pointer; background: var(--bg); }
+.check.pass { border-left: 4px solid var(--ok); } .check.fail { border-left: 4px solid var(--bad); }
+#toast { position: fixed; right: 16px; bottom: 16px; background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 480px; z-index: 10; }
+#toast.show { opacity: 1; }
+.note { border-left: 3px solid var(--ALERT); background: var(--bg); padding: 6px 10px; margin: 6px 0; font-size: 12px; border-radius: 0 6px 6px 0; }
+.empty { color: var(--muted); padding: 18px 4px; }
+.stack { display: flex; align-items: flex-end; gap: 2px; height: 150px; }
+.stack .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 3px; }
+.stack .col div { width: 100%; }
+.axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Security Orchestrator</h1>
+  <span class="muted" id="updated">not loaded</span>
+  <span class="grow"></span>
+  <label><input type="checkbox" id="auto" checked> refresh every 30 s</label>
+  <label>Analyst id <input id="analyst" size="12" placeholder="e.g. himavanth" autocomplete="off" title="lower-case letters, digits, dot, dash, underscore"></label>
+  <label>Audit token <input id="token" type="password" size="14" placeholder="for approve / release" autocomplete="off"></label>
+  <button id="refresh">Refresh</button>
+  <button id="theme" title="Switch light and dark">Theme</button>
+</header>
+<nav id="tabs" role="tablist"></nav>
+<main>
+  <section class="tab" id="tab-overview"></section>
+  <section class="tab" id="tab-approvals"></section>
+  <section class="tab" id="tab-actions"></section>
+  <section class="tab" id="tab-mail"></section>
+  <section class="tab" id="tab-system"></section>
+  <section class="tab" id="tab-audit"></section>
+  <section class="tab" id="tab-evaluation"></section>
+  <section class="tab" id="tab-tryit"></section>
+</main>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+// Everything shown is put on the page with textContent, never as HTML, so no value from the API can run as script.
+const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
+const state = { overview: null, evaluation: null, tab: "overview", days: 30, run: null, point: null, timer: null };
+const TABS = [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["tryit", "Try it"]];
+
+function h(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "style" && typeof value === "object") { for (const [name, v] of Object.entries(value)) { if (name.startsWith("--")) node.style.setProperty(name, v); else node.style[name] = v; } }
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+const clear = node => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
+const fmt = n => (n === null || n === undefined) ? "-" : Number(n).toLocaleString();
+const pct = (v, d = 1) => (v === null || v === undefined) ? "-" : (v * 100).toFixed(d) + "%";
+const short = (text, n = 12) => text ? String(text).slice(0, n) : "-";
+const color = name => `var(--${VERDICTS.includes(name) ? name : "OTHER"})`;
+const badge = verdict => h("span", { class: "badge " + (VERDICTS.includes(verdict) ? verdict : "") }, verdict || "-");
+const dot = (kind, text) => h("span", {}, h("span", { class: "dot " + kind }), text);
+const when = ts => ts ? ts.replace("T", " ").replace("Z", "").slice(0, 19) : "-";
+
+function toast(text) {
+  const node = document.getElementById("toast");
+  node.textContent = text;
+  node.classList.add("show");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => node.classList.remove("show"), 4500);
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { body = { detail: text.slice(0, 200) }; }
+  if (!response.ok) {
+    const detail = body && body.detail ? (typeof body.detail === "string" ? body.detail : Array.isArray(body.detail) ? body.detail.map(d => (d.loc ? d.loc.slice(1).join(".") + ": " : "") + (d.msg || "invalid")).join("; ") : JSON.stringify(body.detail)) : "request failed";
+    const error = new Error(`${response.status}: ${detail}`);
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+const post = (path, body, authed) => api(path, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authed ? { "X-Audit-Token": document.getElementById("token").value.trim() } : {}), body: JSON.stringify(body || {}) });
+
+// ---------- small chart parts ----------
+function card(title, sub, ...content) { return h("div", { class: "card" }, h("h3", {}, title), sub ? h("div", { class: "sub" }, sub) : null, ...content); }
+
+function cardWide(...args) { const c = card(...args); c.style.gridColumn = "1 / -1"; return c; }
+
+function hbar(pairs, fill) {
+  if (!pairs || !pairs.length) return h("div", { class: "empty" }, "Nothing yet.");
+  const max = Math.max(...pairs.map(p => p[1]), 1);
+  return h("div", {}, pairs.map(([name, value]) => h("div", { class: "hbar" },
+    h("div", { class: "name", title: name }, name),
+    h("div", { class: "track" }, h("div", { class: "fill", style: { width: (100 * value / max) + "%", background: fill || (VERDICTS.includes(name) ? color(name) : "") } })),
+    h("div", { class: "v" }, fmt(value)))));
+}
+
+function donut(counts, order) {
+  const names = (order || Object.keys(counts)).filter(k => counts[k]);
+  const total = names.reduce((s, k) => s + counts[k], 0);
+  if (!total) return h("div", { class: "empty" }, "Nothing yet.");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 42 42"); svg.setAttribute("width", "140"); svg.setAttribute("height", "140"); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", names.map(k => `${k} ${counts[k]}`).join(", "));
+  let offset = 25;
+  for (const name of names) {
+    const part = 100 * counts[name] / total;
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "21"); c.setAttribute("cy", "21"); c.setAttribute("r", "15.9155"); c.setAttribute("fill", "none");
+    c.setAttribute("stroke", color(name)); c.setAttribute("stroke-width", "7");
+    c.setAttribute("stroke-dasharray", `${part} ${100 - part}`); c.setAttribute("stroke-dashoffset", String(offset));
+    svg.append(c);
+    offset -= part;
+  }
+  const label = document.createElementNS(ns, "text");
+  label.setAttribute("x", "21"); label.setAttribute("y", "23"); label.setAttribute("text-anchor", "middle"); label.setAttribute("font-size", "7"); label.setAttribute("fill", "currentColor");
+  label.textContent = fmt(total);
+  svg.append(label);
+  return h("div", { class: "row" }, svg, h("div", { class: "legend", style: { flexDirection: "column" } },
+    names.map(k => h("span", { style: { "--c": color(k) } }, `${k}: ${fmt(counts[k])} (${(100 * counts[k] / total).toFixed(0)}%)`))));
+}
+
+function stacked(rows, keys) {
+  if (!rows.length || !rows.some(r => keys.some(k => r[k]))) return h("div", { class: "empty" }, "No records in this period.");
+  const max = Math.max(...rows.map(r => keys.reduce((s, k) => s + (r[k] || 0), 0)), 1);
+  const bars = rows.map(r => h("div", { class: "col", title: r.day + ": " + keys.filter(k => r[k]).map(k => `${k} ${r[k]}`).join(", ") },
+    keys.map(k => r[k] ? h("div", { style: { height: (150 * r[k] / max) + "px", background: color(k) } }) : null)));
+  return h("div", {}, h("div", { class: "stack" }, bars),
+    h("div", { class: "axis" }, h("span", {}, rows[0].day), h("span", {}, rows[rows.length - 1].day)),
+    h("div", { class: "legend" }, keys.map(k => h("span", { style: { "--c": color(k) } }, k))));
+}
+
+function histogram(bins) {
+  const max = Math.max(...bins, 1);
+  return h("div", {}, h("div", { class: "hist" }, bins.map((n, i) => h("div", { title: `${(i / 10).toFixed(1)} to ${((i + 1) / 10).toFixed(1)}: ${n}`, style: { height: (100 * n / max) + "%" } }))),
+    h("div", { class: "histlabels" }, bins.map((_, i) => h("span", {}, (i / 10).toFixed(1)))));
+}
+
+function gauge(used, limit, label) {
+  const share = limit ? Math.min(1, used / limit) : 0;
+  return h("div", {}, h("div", { class: "row" }, h("span", {}, label), h("span", { class: "muted" }, `${fmt(used)} of ${fmt(limit)}`)),
+    h("div", { class: "gauge " + (share >= 1 ? "bad" : share >= .75 ? "warn" : "") }, h("div", { style: { width: (100 * share) + "%" } })));
+}
+
+function ci(point, low, high, bad) {
+  if (point === null || point === undefined) return h("span", { class: "muted" }, "-");
+  const span = Math.max(low ?? point, 0), top = Math.min(high ?? point, 1);
+  return h("div", { class: "ci" + (bad ? " bad" : ""), title: `${pct(point)} [${pct(low)} to ${pct(high)}]` },
+    h("div", { class: "whisk", style: { left: (span * 100) + "%", width: Math.max((top - span) * 100, 0.4) + "%" } }),
+    h("div", { class: "pt", style: { left: (point * 100) + "%" } }));
+}
+
+function table(head, rows, numeric) {
+  if (!rows.length) return h("div", { class: "empty" }, "Nothing yet.");
+  return h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map((t, i) => h("th", { class: (numeric || []).includes(i) ? "num" : "" }, t)))),
+    h("tbody", {}, rows.map(r => h("tr", {}, r.map((cell, i) => h("td", { class: (numeric || []).includes(i) ? "num" : "" }, cell)))))));
+}
+
+// ---------- tabs ----------
+function drawTabs() {
+  const nav = clear(document.getElementById("tabs"));
+  for (const [id, label] of TABS) {
+    const pending = id === "approvals" && state.overview ? (state.overview.approvals.by_status.pending || 0) : 0;
+    nav.append(h("button", { role: "tab", "aria-selected": String(state.tab === id), onclick: () => { state.tab = id; location.hash = id; show(); } }, label + (pending ? ` (${pending})` : "")));
+  }
+}
+function show() {
+  drawTabs();
+  for (const [id] of TABS) document.getElementById("tab-" + id).classList.toggle("active", id === state.tab);
+  render();
+}
+function render() {
+  const o = state.overview;
+  try {
+    if (state.tab === "overview" && o) drawOverview(o);
+    else if (state.tab === "approvals" && o) drawApprovals(o);
+    else if (state.tab === "actions" && o) drawActions(o);
+    else if (state.tab === "mail" && o) drawMail(o);
+    else if (state.tab === "system" && o) drawSystem(o);
+    else if (state.tab === "audit" && o) drawAudit(o);
+    else if (state.tab === "evaluation") drawEvaluation();
+    else if (state.tab === "tryit") drawTryIt();
+  } catch (error) {
+    console.error(error);
+    clear(document.getElementById("tab-" + state.tab)).append(h("div", { class: "note" }, "This view could not be drawn: " + error.message));
+  }
+}
+
+// ---------- overview ----------
+function drawOverview(o) {
+  const root = clear(document.getElementById("tab-overview"));
+  const d = o.decisions, m = o.mail, a = o.approvals, v = o.audit.verify, ad = o.layers.adaptive || {};
+  const pending = a.by_status.pending || 0;
+  const executed = (o.actions.by_status.executed || 0), released = (o.actions.by_status.released || 0);
+  root.append(
+    h("div", { class: "tiles" },
+      tile(fmt(o.audit.status.by_kind.decision || 0), "link decisions logged"),
+      tile(fmt(o.audit.status.by_kind.mail_verdict || 0), "messages judged"),
+      tile(fmt(pending), "waiting for a person", pending ? "attention" : ""),
+      tile(fmt(executed), "actions executed"),
+      tile(fmt(released), "actions released (undone)"),
+      tile(v.ok ? "Intact" : "BROKEN", "audit chain, " + fmt(v.entries) + " entries", v.ok ? "" : "attention"),
+      tile(ad.events ? pct(ad.ai_avoided_rate, 0) : "-", "decisions made without the AI (this session)")),
+    h("div", { class: "row", style: { marginBottom: "10px" } }, h("span", { class: "muted" }, "Period"),
+      select([7, 14, 30, 90], state.days, n => `${n} days`, n => { state.days = n; load(); })),
+    h("div", { class: "grid" },
+      card("Link decisions per day", "Final action after the policy", stacked(d.by_day, VERDICTS)),
+      card("Final action, all scanned", `${fmt(d.scanned)} decisions`, donut(d.by_final, VERDICTS)),
+      card("Messages per day", "Verdict for the whole message", stacked(m.by_day, VERDICTS)),
+      card("Combined risk of each link", "Higher means more phishing-like", histogram(d.risk_histogram)),
+      card("Signals that raised risk", "How often each fired", hbar(d.top_signals)),
+      card("Who decided", "Rules, the AI, or the rules after the AI failed", hbar(Object.entries(d.by_decided_by))),
+      card("What happened to the decision", "automatic, or waiting for approval", hbar(Object.entries(d.by_execution))),
+      card("Brands imitated", "From the typosquatting module", hbar(d.brands)),
+      card("Waiting for a person", "Open the Approvals tab to decide", a.pending.length ? table(["Queue", "Proposed", "Age"], a.pending.slice(0, 5).map(p => [p.queue, badge(p.proposed_action), hoursText(p)])) : h("div", { class: "empty" }, "Nothing is waiting."))));
+}
+function tile(n, l, extra) { return h("div", { class: "tile " + (extra || "") }, h("div", { class: "n" }, n), h("div", { class: "l" }, l)); }
+function select(values, current, label, onchange) {
+  const node = h("select", {}, values.map(x => h("option", { value: x, selected: String(x) === String(current) }, label(x))));
+  node.addEventListener("change", () => onchange(isNaN(Number(node.value)) ? node.value : Number(node.value)));
+  return node;
+}
+function hoursText(p) {
+  if (p.hours_left === null || p.hours_left === undefined) return "-";
+  return p.hours_left <= 0 ? "expired, waiting to be closed" : `${p.hours_left.toFixed(0)} h left`;
+}
+
+// ---------- approvals ----------
+function needsToken() {
+  const token = document.getElementById("token").value.trim();
+  const analyst = document.getElementById("analyst").value.trim();
+  if (!token || !analyst) { toast("Type an analyst id and the audit token in the header first."); return null; }
+  if (!/^[a-z0-9_.\-]{1,32}$/.test(analyst)) { toast("The analyst id may hold only lower-case letters, digits, dot, dash and underscore (up to 32), for example himavanth."); return null; }
+  return analyst;
+}
+async function decide(item, decision) {
+  const analyst = needsToken();
+  if (!analyst) return;
+  const note = (document.getElementById("note") || {}).value || null;
+  try {
+    const result = await post(`/approvals/${item.id}/decide`, { decision, analyst, note }, true);
+    toast(`${decision}: ${result.approval.status}` + (result.action ? `, action ${result.action.action} ${result.action.status}` : ""));
+    await load();
+  } catch (error) { toast(error.message); }
+}
+function drawApprovals(o) {
+  const root = clear(document.getElementById("tab-approvals"));
+  const a = o.approvals;
+  const buttons = item => item.queue === "approval"
+    ? h("span", { class: "row" }, h("button", { class: "primary", onclick: () => decide(item, "approve") }, "Approve"), h("button", { class: "danger", onclick: () => decide(item, "reject") }, "Reject"))
+    : h("span", { class: "row" }, h("button", { class: "danger", onclick: () => decide(item, "phishing") }, "Phishing"), h("button", { onclick: () => decide(item, "benign") }, "Benign"));
+  const bar = item => {
+    const share = item.hours_left === null ? 0 : Math.max(0, Math.min(1, item.hours_left / a.ttl_hours));
+    return h("div", { style: { minWidth: "90px" } }, h("div", { class: "gauge " + (share < .15 ? "bad" : share < .4 ? "warn" : "") }, h("div", { style: { width: (100 * share) + "%" } })), h("span", { class: "muted" }, hoursText(item)));
+  };
+  root.append(
+    h("div", { class: "note" }, "Queue 'approval': a disruptive action is proposed and runs only after Approve. Queue 'analyst_review': a grey case; your answer (phishing or benign) is remembered for the domain and shown with later decisions, but it does not change them by itself. A proposal nobody answers expires after " + a.ttl_hours + " hours and never runs."),
+    h("div", { class: "row", style: { margin: "10px 0" } }, h("label", {}, "Note for the next decision ", h("input", { id: "note", size: 40, placeholder: "optional, kept in the audit log" }))),
+    h("div", { class: "grid" },
+      cardWide("Open items", `${a.pending.length} waiting`, a.pending.length
+        ? table(["Id", "Queue", "Proposed", "Events", "Created", "Time left", "Decide"], a.pending.map(p => [h("code", {}, short(p.id, 15)), p.queue, badge(p.proposed_action), String(1 + (p.merged_events || 0)), when(p.created_ts), bar(p), buttons(p)]), [3])
+        : h("div", { class: "empty" }, "Nothing is waiting for a person.")),
+      card("Approvals by status", `${a.shown_of} most recent`, donut(a.by_status, Object.keys(a.by_status))),
+      card("By queue", "", hbar(Object.entries(a.by_queue)))),
+    h("div", { class: "card", style: { marginTop: "14px" } }, h("h3", {}, "Recently decided"),
+      table(["Id", "Queue", "Proposed", "Status", "By", "Decision", "Note", "When"], a.recent_decided.map(p => [h("code", {}, short(p.id, 15)), p.queue, badge(p.proposed_action), p.status, p.decided_by || "-", p.decision || "-", p.note || "", when(p.decided_ts)]))));
+}
+
+// ---------- actions ----------
+async function release(item) {
+  const analyst = needsToken();
+  if (!analyst) return;
+  try { const r = await post(`/actions/${item.id}/release`, { analyst, note: (document.getElementById("note") || {}).value || null }, true); toast(`released: ${r.status}`); await load(); } catch (error) { toast(error.message); }
+}
+async function retry(item) {
+  if (!needsToken()) return;
+  try { const r = await post(`/actions/${item.id}/retry`, {}, true); toast(`retried: ${r.status}`); await load(); } catch (error) { toast(error.message); }
+}
+function drawActions(o) {
+  const root = clear(document.getElementById("tab-actions"));
+  const acts = o.actions;
+  const buttons = item => item.status === "executed" && item.reversible ? h("button", { onclick: () => release(item) }, "Release")
+    : item.status === "failed" ? h("button", { onclick: () => retry(item) }, "Retry")
+    : item.status === "executed" ? h("span", { class: "muted" }, "cannot be undone") : "";
+  root.append(
+    h("div", { class: "note" }, "The executor is '" + o.audit.status.executor + "'. 'simulated' means the system records that it would have quarantined or blocked, without touching a mail server. A block cannot be released; everything else can."),
+    h("div", { class: "grid", style: { marginTop: "10px" } },
+      card("Actions by status", "", donut(acts.by_status, Object.keys(acts.by_status))),
+      card("Recent actions", "", table(["Id", "Action", "Status", "Reversible", "Source", "Created", ""], acts.recent.map(x => [h("code", {}, short(x.id, 15)), badge(x.action), x.status, x.reversible ? "yes" : "no", x.source, when(x.created_ts), buttons(x)])))));
+}
+
+// ---------- mail ----------
+function drawMail(o) {
+  const root = clear(document.getElementById("tab-mail"));
+  const m = o.mail, text = o.layers.text || {}, sb = o.layers.sandbox || {};
+  root.append(
+    h("div", { class: "tiles" }, tile(fmt(m.scanned), "messages scanned"), tile(m.links_per_message ?? "-", "links per message"), tile(fmt(m.raised_by_mail_rules), "raised by mail rules"),
+      tile(text.available ? "On" : "Off", "text layer" + (text.model_name ? ` (${text.model_name})` : "")), tile(sb.enabled ? "On" : "Off", "sandbox layer")),
+    h("div", { class: "grid" },
+      card("Verdict per message", "", donut(m.by_verdict, VERDICTS)),
+      card("Where the verdict came from", "'links' = the link checks decided; 'mail' = a message rule raised it", hbar(Object.entries(m.by_source))),
+      card("Message signals", "Mail rules, text model and sandbox", hbar(m.top_signals)),
+      card("Messages per day", "", stacked(m.by_day, VERDICTS))));
+}
+
+// ---------- layers ----------
+function kv(pairs) { return h("table", {}, h("tbody", {}, pairs.filter(p => p[1] !== undefined).map(([k, val]) => h("tr", {}, h("td", { class: "muted" }, k), h("td", {}, val === null ? "-" : val))))); }
+function drawSystem(o) {
+  const root = clear(document.getElementById("tab-system"));
+  const L = o.layers, ai = L.ai || {}, st = ai.stats || {}, ad = L.adaptive || {}, po = L.policy || {}, tx = L.text || {}, sb = L.sandbox || {}, intel = L.intel || {}, pr = L.privacy || {};
+  const feeds = Object.entries(intel.feeds || {});
+  root.append(h("div", { class: "grid" },
+    card("Local AI model", "Layer 2, runs on this machine", kv([["Model", ai.model], ["Reachable", dot(ai.reachable ? "ok" : "bad", ai.reachable ? "yes" : "no" + (ai.error ? ` (${ai.error})` : ""))], ["Model present", String(ai.model_present)],
+      ["Calls / ok / fallbacks", `${fmt(st.calls)} / ${fmt(st.ok)} / ${fmt(st.fallbacks)}`], ["Mean time of a call", st.calls ? Math.round(st.total_ms / st.calls) + " ms" : "-"]])),
+    card("Adaptive router", "Which decisions needed the AI (since the API started)", kv([["Events", fmt(ad.events)], ["AI calls", fmt(ad.ai_calls)], ["Decided without the AI", ad.ai_avoided_rate === null || ad.ai_avoided_rate === undefined ? "-" : pct(ad.ai_avoided_rate, 0)], ["AI busy", fmt(ad.ai_busy)]]),
+      hbar(Object.entries(ad.by_route || {}))),
+    card("Policy and circuit breaker", "Automatic action is capped", gauge(po.breaker_in_window || 0, po.breaker_limit || 20, "Disruptive actions in the last hour"),
+      kv([["Evaluated", fmt(po.evaluated)], ["Changed by the policy", fmt(po.changed)], ["Sent to approval", fmt(po.pending_approval)], ["Breaker tripped", fmt(po.breaker_tripped)]]), hbar(Object.entries(po.by_final_action || {}))),
+    card("Text layer", "Reads the words of a message", kv([["Active", dot(tx.available ? "ok" : "warn", tx.available ? "yes" : "no" + (tx.problem ? ` (${tx.problem})` : ""))], ["Model", tx.model_name], ["Trained on", tx.trained_on]])),
+    card("Sandbox", "Opens a grey link in an isolated browser", kv([["Enabled", dot(sb.enabled ? "ok" : "warn", sb.enabled ? "yes" : "no (default)")], ["Reachable", sb.reachable === null || sb.reachable === undefined ? "-" : String(sb.reachable)], ["Opens links rated", (sb.detonate_when || []).join(", ")], ["Links per message", sb.max_per_message]]),
+      sb.budget ? gauge(sb.budget.used, sb.budget.per_hour, "Hourly budget") : null),
+    card("Threat feeds", intel.enabled ? "Layer 1 lookups" : "Switched off (INTEL_ENABLED=false)", feeds.length ? kv(feeds.map(([name, info]) => [name, typeof info === "object" ? Object.entries(info).filter(p => typeof p[1] !== "object").map(p => `${p[0]}: ${p[1]}`).join(", ") : String(info)])) : h("div", { class: "empty" }, "No feed data loaded.")),
+    card("Privacy", "What leaves the system is pseudonymous", kv([["Profile", pr.profile], ["Pseudonyms", pr.hash ? `${pr.hash.algorithm}, ${pr.hash.length_hex} hex` : "-"], ["Key id", pr.key ? pr.key.key_id : "-"], ["Time granularity", pr.time_granularity]]))));
+}
+
+// ---------- audit ----------
+async function anchorNow() {
+  if (!needsToken()) return;
+  try { const r = await post("/audit/anchor", {}, true); toast("anchor written at entry " + r.seq); await load(); } catch (error) { toast(error.message); }
+}
+function drawAudit(o) {
+  const root = clear(document.getElementById("tab-audit"));
+  const s = o.audit.status, v = o.audit.verify;
+  const state_ok = v.state ? v.state.ok : null, anchors_ok = v.anchors ? v.anchors.ok : null;
+  root.append(
+    h("div", { class: "tiles" }, tile(fmt(s.entries), "entries in the log"), tile(v.chain_ok ? "Intact" : "BROKEN", "hash chain", v.chain_ok ? "" : "attention"),
+      tile(state_ok === null ? "-" : state_ok ? "Agree" : "DIFFER", "tables against the log", state_ok === false ? "attention" : ""), tile(fmt(s.anchors), "anchors" + (anchors_ok === false ? " (MISMATCH)" : ""), anchors_ok === false ? "attention" : ""),
+      tile(Math.round(s.database.bytes / 1024) + " KB", "database")),
+    h("div", { class: "note" }, "Every entry holds the hash of the one before it, and the database refuses to edit or delete an entry, so a change is found by 'verify'. An anchor records the head of the log in a separate file; it is what reveals a log cut short at the end. First break found: " + (v.first_break ? `entry ${v.first_break.seq}, ${v.first_break.reason}` : "none") + "."),
+    h("div", { class: "row", style: { margin: "10px 0" } }, h("button", { onclick: () => load() }, "Verify again"), h("button", { onclick: anchorNow }, "Write an anchor now"), h("span", { class: "muted" }, "Head: "), h("code", {}, short(s.head.hash, 16) + "..."), h("span", { class: "muted" }, "at entry " + s.head.seq)),
+    h("div", { class: "grid" },
+      card("Entries by kind", "", hbar(Object.entries(s.by_kind).sort((x, y) => y[1] - x[1]))),
+      card("Newest entries", "No address, text or link of a message is ever stored here", table(["Seq", "Time", "Kind", "Subject", "Hash"], o.recent_entries.map(e => [String(e.seq), when(e.ts), e.kind, h("code", {}, short(e.subject, 18)), h("code", {}, short(e.hash, 12))]), [0]))));
+}
+
+// ---------- evaluation ----------
+async function loadEvaluation() {
+  const query = new URLSearchParams();
+  if (state.run) query.set("run", state.run);
+  if (state.point) query.set("point", state.point);
+  try { state.evaluation = await api("/dashboard/api/evaluation?" + query); } catch (error) { state.evaluation = { error: error.message }; }
+}
+function drawEvaluation() {
+  const root = clear(document.getElementById("tab-evaluation"));
+  const e = state.evaluation;
+  if (!e) { root.append(h("div", { class: "empty" }, "Loading...")); loadEvaluation().then(drawEvaluation); return; }
+  if (e.error) { root.append(h("div", { class: "note" }, e.error)); return; }
+  const a = e.analysis;
+  const head = h("div", { class: "row", style: { marginBottom: "10px" } },
+    h("span", { class: "muted" }, "Mail run"), e.runs.length ? select(e.runs.map(r => r.name), e.selected, x => x, name => { state.run = name; state.evaluation = null; drawEvaluation(); }) : h("span", { class: "muted" }, "none stored"),
+    h("span", { class: "muted" }, "A detection is"), select(["alert_or_higher", "review_or_higher", "quarantine_or_higher"], state.point || (a && a.point) || "review_or_higher", x => x.replace(/_/g, " "), x => { state.point = x; state.evaluation = null; drawEvaluation(); }));
+  root.append(head);
+  if (!a) {
+    root.append(h("div", { class: "note" }, "No mail evaluation is stored yet. Create one with: python -m app.finaleval collect NAME --source ... (see the Phase 20 guide)."));
+  } else {
+    const order = ["links_only", "links+link_text", "links+authentication", "links+sender", "links+attachments", "full", "full-link_text", "full-authentication", "full-sender", "full-attachments", "no_links", "link_text_only"];
+    const names = order.filter(n => a.configs[n]).concat(Object.keys(a.configs).filter(n => !order.includes(n)));
+    const benign = a.meta.used - a.phishing;
+    root.append(
+      h("div", { class: "tiles" }, tile(fmt(a.meta.used), "messages used (of " + fmt(a.meta.read) + " read)"), tile(fmt(a.phishing), "phishing"), tile(fmt(benign), "benign"), tile(a.meta.feeds ? "on" : "off", "threat feeds"), tile(a.meta.text_model || "none", "text model")),
+      h("div", { class: "grid" },
+        cardWide("What each layer adds", "Recall and false-alarm rate with 95% intervals. Dot = estimate, line = interval. 'links+X' adds one family to the link checks; 'full-X' takes one away from everything", ablationTable(names.map(n => [n, a.configs[n]]))),
+        cardWide("What each family changes", "Same messages on both sides; percentage points, with 95% interval; p = McNemar", table(["Comparison", "Recall", "p", "False alarms", "p"], Object.entries(a.compare).map(([name, c]) => [name, diffText(c.recall_difference), pText(c.mcnemar_phishing), diffText(c.false_positive_rate_difference), pText(c.mcnemar_benign)]))),
+        cardWide("By source", "Share flagged by the full pipeline and by the links alone. Recall differs by source, so do not compare sources with each other", table(["Source", "Class", "Messages", "Full", "Links only"], Object.entries(a.by_source).map(([name, x]) => [name, x.label, fmt(x.messages), `${pct(x.rate)} [${pct(x.ci[0])}-${pct(x.ci[1])}]`, pct((a.by_source_links_only[name] || {}).rate)]))),
+        card("Verdicts of the full pipeline on phishing", "Where the phishing messages ended up", donut(a.verdicts_full, VERDICTS)),
+        card("Time per message", "Milliseconds on this machine; the AI and the sandbox are not included", table(["Part", "Mean", "Median", "95th"], Object.entries(a.timing).map(([name, t]) => [name, String(t.mean), String(t.median), String(t.p95)]), [1, 2, 3])),
+        cardWide("How often the expensive layers run", "Counted from the stored records, no model called", frequencyTable(a.frequency))));
+  }
+  root.append(h("div", { class: "grid", style: { marginTop: "14px" } },
+    card("Safeguard checks (Phase 20)", e.assurance ? `${e.assurance.passed} of ${e.assurance.checks.length} passed, run ${e.assurance.created}` : "Run: python -m app.assurance", e.assurance ? checksGrid(e.assurance) : h("div", { class: "empty" }, "Not run yet.")),
+    card("Link-level runs (Phase 14 to 16)", `Operating point '${e.experiment_point}'. SYNTH = synthetic data, STUB = stand-in AI; do not quote those`, experimentsTable(e.experiments))));
+}
+function diffText(d) { return !d || d.value === null || d.value === undefined ? "-" : `${d.value > 0 ? "+" : ""}${(d.value * 100).toFixed(1)} [${(d.ci[0] * 100).toFixed(1)}, ${(d.ci[1] * 100).toFixed(1)}]`; }
+function pText(m) { return !m || m.p_value === null || m.p_value === undefined ? "-" : Number(m.p_value).toPrecision(2); }
+function ablationTable(pairs) {
+  return table(["Configuration", "Recall", "", "False alarms", ""], pairs.map(([name, c]) => [name, `${pct(c.recall)} [${pct(c.recall_ci[0], 0)}-${pct(c.recall_ci[1], 0)}]`, ci(c.recall, c.recall_ci[0], c.recall_ci[1]), `${pct(c.false_positive_rate)} [${pct(c.false_positive_rate_ci[0], 0)}-${pct(c.false_positive_rate_ci[1], 0)}]`, ci(c.false_positive_rate, c.false_positive_rate_ci[0], c.false_positive_rate_ci[1], true)]));
+}
+function frequencyTable(f) {
+  const rows = ["phishing", "benign"].map(k => [k, fmt(f[k].messages), pct(f[k].ai_event_share), String(f[k].ai_calls_per_1000_messages), pct(f[k].messages_with_ai_share), String(f[k].sandbox_visits_per_1000_messages)]);
+  return h("div", {}, table(["Class", "Messages", "Links to AI", "AI calls per 1000", "Messages with AI", "Sandbox visits per 1000"], rows, [1, 2, 3, 4, 5]),
+    h("div", { class: "muted" }, `One AI call is taken to last ${(f.assumed_ai_ms / 1000).toFixed(1)} s (an assumption unless you measured it with --ai-ms). The sandbox opens at most ${f.sandbox_max_per_message} links per message and ${f.sandbox_budget_per_hour} per hour.`));
+}
+function checksGrid(r) {
+  const detail = h("div", { class: "note", style: { display: "none" } });
+  const groups = [...new Set(r.checks.map(c => c.area))];
+  return h("div", {}, groups.map(area => h("div", {}, h("div", { class: "muted", style: { margin: "8px 0 4px" } }, area),
+    h("div", { class: "checks" }, r.checks.filter(c => c.area === area).map(c => h("div", { class: "check " + (c.ok ? "pass" : "fail"), title: c.requirement, onclick: () => { detail.style.display = "block"; clear(detail).append(h("b", {}, c.id + ": "), c.requirement, h("br"), h("span", { class: "muted" }, "Evidence: " + c.evidence)); } }, c.id + (c.ok ? " pass" : " FAIL")))))), detail);
+}
+function experimentsTable(list) {
+  return table(["Run", "Config", "Dataset", "Events", "Recall", "FP rate", "AUC", "AI calls", "ms"], list.map(x => [h("span", {}, x.run, x.synthetic ? h("span", { class: "chip" }, "SYNTH") : null, x.stub_ai ? h("span", { class: "chip" }, "STUB") : null), x.config, x.dataset || "-", fmt(x.events), pct(x.recall), pct(x.false_positive_rate), x.auc === null || x.auc === undefined ? "-" : Number(x.auc).toFixed(3), fmt(x.ai_calls), x.mean_ms === null || x.mean_ms === undefined ? "-" : Number(x.mean_ms).toFixed(1)]), [3, 4, 5, 6, 7, 8]);
+}
+
+// ---------- try it ----------
+function drawTryIt() {
+  const root = document.getElementById("tab-tryit");
+  if (root.dataset.built) return;
+  root.dataset.built = "1";
+  const out = h("div", { id: "tryout", style: { marginTop: "14px" } });
+  const url = h("input", { id: "tryurl", size: 60, value: "https://paypal-secure-login.verify-account.xyz/signin" });
+  const age = h("input", { id: "tryage", size: 5, value: "3", title: "age of the domain in days; empty if unknown" });
+  const mode = h("select", { id: "trymode" }, ["advisory", "semi_auto", "auto"].map(x => h("option", { value: x }, x)));
+  const record = h("input", { type: "checkbox", id: "tryrecord" });
+  const eml = h("textarea", { id: "tryeml", placeholder: "Paste the full source of a message here (headers and body). It is analysed and never stored; only the verdict is logged." });
+  root.append(
+    h("div", { class: "note" }, "Follow one input through the system. A link is analysed step by step; nothing is recorded unless you tick the box. A message is always logged (verdict only, no text)."),
+    h("div", { class: "row", style: { marginTop: "10px" } }, h("label", {}, "Link ", url), h("label", {}, "Domain age (days) ", age), h("label", {}, "Policy ", mode), h("label", {}, record, " record in the audit log"),
+      h("button", { class: "primary", onclick: () => tryLink(url.value.trim(), age.value.trim(), mode.value, record.checked, out) }, "Analyse link")),
+    h("div", { style: { marginTop: "14px" } }, h("label", {}, "Or an email message"), eml,
+      h("div", { class: "row" }, h("select", { id: "emlpolicy" }, ["advisory", "semi_auto", "auto"].map(x => h("option", { value: x }, x))),
+        h("button", { class: "primary", onclick: () => tryMail(eml.value, document.getElementById("emlpolicy").value, out) }, "Analyse message (logs the verdict)"))),
+    out);
+}
+function signalChips(list) { return list.map(s => h("span", { class: "chip " + (s.direction || ""), title: (s.finding || "") + (s.explanation ? " | " + s.explanation : "") }, s.signal)); }
+async function tryLink(link, age, mode, record, out) {
+  clear(out);
+  if (!link) { out.append(h("div", { class: "note" }, "Type a link.")); return; }
+  const payload = { url: link }; if (age !== "") payload.domain_age_days = Number(age);
+  const event = { event_id: "DASH-" + Date.now(), payload };
+  try {
+    const analysis = await post("/analyze", event);
+    const baseline = await post("/decide/baseline", analysis.fused);
+    const fused = analysis.fused, scores = fused.scores || {};
+    const stages = [
+      h("div", { class: "stage" }, h("h4", {}, "1. Input"), h("div", { class: "mono", style: { wordBreak: "break-all" } }, link), h("div", { class: "muted" }, age !== "" ? `domain age ${age} days` : "domain age unknown")),
+      h("div", { class: "stage" }, h("h4", {}, "2. Cheap modules"), analysis.module_results.map(r => h("div", { style: { marginBottom: "6px" } }, h("b", {}, r.module), h("span", { class: "muted" }, ` ${Number(r.duration_ms).toFixed(2)} ms`), h("div", {}, r.evidence.length ? signalChips(r.evidence) : h("span", { class: "muted" }, "no signals"))))),
+      h("div", { class: "stage" }, h("h4", {}, "3. Fusion"), h("div", { class: "big" }, scores.combined_risk === undefined ? "-" : Number(scores.combined_risk).toFixed(2)), h("div", { class: "muted" }, `combined risk, uncertainty ${scores.data_uncertainty ?? "-"}`),
+        (fused.correlations || []).map(c => h("div", { class: "note" }, h("b", {}, c.id), ": ", c.why)), h("div", { class: "muted" }, "Biggest contributions: " + (fused.contributions || []).slice(0, 3).map(c => `${c.signal} (+${c.delta})`).join(", "))),
+      h("div", { class: "stage" }, h("h4", {}, "4. Baseline rules"), h("div", {}, badge(baseline.recommended_action)), h("div", {}, `risk ${baseline.risk}, confidence ${baseline.confidence}`), h("div", { class: "muted" }, "rules: " + (baseline.rules_fired || []).join(", ")), h("p", {}, baseline.reason))];
+    if (record) {
+      const audited = await post(`/analyze/audited?mode=baseline_only&policy_mode=${mode}`, event);
+      const x = audited.export;
+      stages.push(h("div", { class: "stage" }, h("h4", {}, "5. Policy (" + mode + ")"), h("div", {}, badge(x.final_action)), h("div", {}, "execution: " + x.execution), h("div", { class: "muted" }, "queue: " + x.queue), audited.approval ? h("div", {}, "approval " + short(audited.approval.id, 15) + (audited.approval.merged ? " (joined an open item)" : "")) : h("div", { class: "muted" }, "no approval needed")),
+        h("div", { class: "stage" }, h("h4", {}, "6. Stored record"), h("div", { class: "muted" }, "Pseudonymous: the domain is a keyed hash, not a name."), kv([["record", short(x.record_ref, 20)], ["domain ref", short(x.target.ref, 20)], ["suffix", x.target.suffix], ["age bucket", x.target.age_bucket], ["brand", x.target.brand]]),
+          h("div", { class: "muted" }, "audit entry " + audited.audit.seq + ", hash " + short(audited.audit.hash, 12))));
+      await load();
+    } else stages.push(h("div", { class: "stage" }, h("h4", {}, "5. Policy and record"), h("div", { class: "muted" }, "Tick 'record in the audit log' to see the policy, the approval and the stored pseudonymous record.")));
+    out.append(h("div", { class: "pipeline" }, stages));
+  } catch (error) { out.append(h("div", { class: "note" }, error.message)); }
+}
+async function tryMail(raw, policyMode, out) {
+  clear(out);
+  if (!raw.trim()) { out.append(h("div", { class: "note" }, "Paste a message first.")); return; }
+  try {
+    const r = await post(`/ingest/email?mode=baseline_only&policy_mode=${policyMode}`, { raw });
+    const t = (r.mail || {}).text || {};
+    out.append(h("div", { class: "pipeline" },
+      h("div", { class: "stage" }, h("h4", {}, "1. Message"), kv([["links found", r.links_found], ["links analysed", r.links_analyzed], ["reference", short(r.message_ref, 16)]])),
+      h("div", { class: "stage" }, h("h4", {}, "2. Links"), h("div", {}, "verdict from the links: ", badge(r.link_verdict)), (r.results || []).map(x => h("div", {}, badge(x.final_action), " ", x.execution))),
+      h("div", { class: "stage" }, h("h4", {}, "3. Message rules"), h("div", {}, ((r.mail || {}).signals || []).length ? signalChips(r.mail.signals.map(s => ({ signal: s, direction: "risk" }))) : h("span", { class: "muted" }, "no message signal fired")),
+        h("div", { class: "muted" }, t.scored ? `text score ${t.score} (${t.band || "below the bands"})` : "text layer: " + (t.reason || "off"))),
+      h("div", { class: "stage" }, h("h4", {}, "4. Verdict"), h("div", { class: "big" }, badge(r.verdict)), h("div", { class: "muted" }, "decided by: " + r.verdict_source), h("div", { class: "muted" }, "audit entry " + r.audit.seq))));
+    await load();
+  } catch (error) { out.append(h("div", { class: "note" }, error.message)); }
+}
+
+// ---------- loading ----------
+async function load() {
+  try {
+    state.overview = await api(`/dashboard/api/overview?days=${state.days}`);
+    document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (error) {
+    document.getElementById("updated").textContent = "could not load: " + error.message;
+    return;
+  }
+  if (state.tab === "evaluation") { /* the evaluation view loads its own data */ }
+  drawTabs();
+  if (state.tab !== "tryit" && state.tab !== "evaluation") render();
+}
+function schedule() {
+  clearInterval(state.timer);
+  state.timer = setInterval(() => { if (document.getElementById("auto").checked && !["tryit", "evaluation"].includes(state.tab) && document.visibilityState === "visible") load(); }, 30000);
+}
+document.getElementById("refresh").addEventListener("click", async () => { state.evaluation = null; await load(); if (state.tab === "evaluation") drawEvaluation(); toast("refreshed"); });
+document.getElementById("theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+});
+const wanted = location.hash.slice(1);
+if (TABS.some(t => t[0] === wanted)) state.tab = wanted;
+show();
+load().then(() => { if (state.tab === "evaluation" || state.tab === "tryit") render(); });
+schedule();
+</script>
+</body>
+</html>
