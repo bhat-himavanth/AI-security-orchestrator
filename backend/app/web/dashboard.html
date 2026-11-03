@@ -98,6 +98,13 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
 .stack { display: flex; align-items: flex-end; gap: 2px; height: 150px; }
 .stack .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 3px; }
 .stack .col div { width: 100%; }
+.section-title { margin: 22px 0 8px; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.section-title:first-of-type { margin-top: 4px; }
+.timeline { display: flex; align-items: flex-end; gap: 1px; height: 90px; }
+.timeline div { flex: 1; background: var(--accent); min-height: 1px; border-radius: 2px 2px 0 0; }
+.kv-pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0; max-height: 140px; overflow: auto; }
+.matrix td.yes { background: color-mix(in srgb, var(--ok) 22%, transparent); } .matrix td.cond { background: color-mix(in srgb, var(--warn) 25%, transparent); } .matrix td.no { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+@media print { header, nav, #toast, button, .noprint { display: none !important; } section.tab.printing { display: block !important; border: none; padding: 0; page-break-after: always; } body { background: #fff; color: #000; } .card { break-inside: avoid; } }
 .axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
 </style>
 </head>
@@ -110,6 +117,8 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
   <label>Analyst id <input id="analyst" size="12" placeholder="e.g. himavanth" autocomplete="off" title="lower-case letters, digits, dot, dash, underscore"></label>
   <label>Audit token <input id="token" type="password" size="14" placeholder="for approve / release" autocomplete="off"></label>
   <button id="refresh">Refresh</button>
+  <button id="exportjson" title="Save what the page holds as a JSON file">Export JSON</button>
+  <button id="print" title="Print every view">Print</button>
   <button id="theme" title="Switch light and dark">Theme</button>
 </header>
 <nav id="tabs" role="tablist"></nav>
@@ -121,6 +130,7 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
   <section class="tab" id="tab-system"></section>
   <section class="tab" id="tab-audit"></section>
   <section class="tab" id="tab-evaluation"></section>
+  <section class="tab" id="tab-policy"></section>
   <section class="tab" id="tab-tryit"></section>
 </main>
 <div id="toast" role="status"></div>
@@ -129,7 +139,7 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
 // Everything shown is put on the page with textContent, never as HTML, so no value from the API can run as script.
 const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
 const state = { overview: null, evaluation: null, tab: "overview", days: 30, run: null, point: null, timer: null };
-const TABS = [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["tryit", "Try it"]];
+const TABS = [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
 
 function h(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -150,7 +160,8 @@ const clear = node => { while (node.firstChild) node.removeChild(node.firstChild
 const fmt = n => (n === null || n === undefined) ? "-" : Number(n).toLocaleString();
 const pct = (v, d = 1) => (v === null || v === undefined) ? "-" : (v * 100).toFixed(d) + "%";
 const short = (text, n = 12) => text ? String(text).slice(0, n) : "-";
-const color = name => `var(--${VERDICTS.includes(name) ? name : "OTHER"})`;
+const TONES = { approved: "var(--ok)", rejected: "var(--bad)", resolved: "var(--accent)", expired: "var(--OTHER)", pending: "var(--warn)", benign: "var(--ALLOW)", phishing: "var(--QUARANTINE)", done: "var(--ok)", "not done": "var(--bad)", executed: "var(--ok)", released: "var(--accent)", failed: "var(--bad)", planned: "var(--warn)", automatic: "var(--ok)", pending_approval: "var(--warn)", flag: "var(--accent)", move: "var(--warn)" };
+const color = name => VERDICTS.includes(name) ? `var(--${name})` : (TONES[name] || "var(--OTHER)");
 const badge = verdict => h("span", { class: "badge " + (VERDICTS.includes(verdict) ? verdict : "") }, verdict || "-");
 const dot = (kind, text) => h("span", {}, h("span", { class: "dot " + kind }), text);
 const when = ts => ts ? ts.replace("T", " ").replace("Z", "").slice(0, 19) : "-";
@@ -188,7 +199,7 @@ function hbar(pairs, fill) {
   const max = Math.max(...pairs.map(p => p[1]), 1);
   return h("div", {}, pairs.map(([name, value]) => h("div", { class: "hbar" },
     h("div", { class: "name", title: name }, name),
-    h("div", { class: "track" }, h("div", { class: "fill", style: { width: (100 * value / max) + "%", background: fill || (VERDICTS.includes(name) ? color(name) : "") } })),
+    h("div", { class: "track" }, h("div", { class: "fill", style: { width: (100 * value / max) + "%", background: fill || (VERDICTS.includes(name) || TONES[name] ? color(name) : "") } })),
     h("div", { class: "v" }, fmt(value)))));
 }
 
@@ -254,6 +265,26 @@ function table(head, rows, numeric) {
     h("tbody", {}, rows.map(r => h("tr", {}, r.map((cell, i) => h("td", { class: (numeric || []).includes(i) ? "num" : "" }, cell)))))));
 }
 
+function timeline(rows, key, label) {
+  if (!rows.length || !rows.some(r => r[key])) return h("div", { class: "empty" }, "No activity in this period.");
+  const max = Math.max(...rows.map(r => r[key]), 1);
+  return h("div", {}, h("div", { class: "timeline" }, rows.map(r => h("div", { title: `${r[label]}: ${r[key]}`, style: { height: (100 * r[key] / max) + "%" } }))),
+    h("div", { class: "axis" }, h("span", {}, rows[0][label].replace("T", " ") + ":00"), h("span", {}, "now")));
+}
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = h("a", { href: url, download: name });
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function csv(head, rows) {
+  const cell = v => { const t = v === null || v === undefined ? "" : String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return [head, ...rows].map(r => r.map(cell).join(",")).join("\n") + "\n";
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+function csvButton(label, name, head, rows) { return h("button", { class: "noprint", onclick: () => download(`${name}-${stamp()}.csv`, csv(head, rows), "text/csv") }, label); }
+function when2(ts) { return ts ? when(ts) : "never"; }
+
 // ---------- tabs ----------
 function drawTabs() {
   const nav = clear(document.getElementById("tabs"));
@@ -277,6 +308,7 @@ function render() {
     else if (state.tab === "system" && o) drawSystem(o);
     else if (state.tab === "audit" && o) drawAudit(o);
     else if (state.tab === "evaluation") drawEvaluation();
+    else if (state.tab === "policy" && o) drawPolicy(o);
     else if (state.tab === "tryit") drawTryIt();
   } catch (error) {
     console.error(error);
@@ -287,30 +319,51 @@ function render() {
 // ---------- overview ----------
 function drawOverview(o) {
   const root = clear(document.getElementById("tab-overview"));
-  const d = o.decisions, m = o.mail, a = o.approvals, v = o.audit.verify, ad = o.layers.adaptive || {};
+  const d = o.decisions, m = o.mail, a = o.approvals, v = o.audit.verify, ad = o.layers.adaptive || {}, act = o.activity, atk = o.attack || {};
   const pending = a.by_status.pending || 0;
   const executed = (o.actions.by_status.executed || 0), released = (o.actions.by_status.released || 0);
+  const soon = (a.pending_time_left["under 6 h"] || 0) + (a.pending_time_left["expired"] || 0);
   root.append(
     h("div", { class: "tiles" },
+      tile(fmt(pending), "waiting for a person", pending ? "attention" : ""),
+      tile(a.oldest_pending_hours === null ? "-" : a.oldest_pending_hours + " h", "oldest waiting item"),
+      tile(fmt(soon), "expire within 6 hours", soon ? "attention" : ""),
       tile(fmt(o.audit.status.by_kind.decision || 0), "link decisions logged"),
       tile(fmt(o.audit.status.by_kind.mail_verdict || 0), "messages judged"),
-      tile(fmt(pending), "waiting for a person", pending ? "attention" : ""),
       tile(fmt(executed), "actions executed"),
       tile(fmt(released), "actions released (undone)"),
       tile(v.ok ? "Intact" : "BROKEN", "audit chain, " + fmt(v.entries) + " entries", v.ok ? "" : "attention"),
-      tile(ad.events ? pct(ad.ai_avoided_rate, 0) : "-", "decisions made without the AI (this session)")),
-    h("div", { class: "row", style: { marginBottom: "10px" } }, h("span", { class: "muted" }, "Period"),
+      tile(ad.events ? pct(ad.ai_avoided_rate, 0) : "-", "decisions without the AI (this session)"),
+      tile(act.newest ? when(act.newest).slice(5, 16) : "-", "latest decision or message (UTC)")),
+    h("div", { class: "row", style: { marginBottom: "6px" } }, h("span", { class: "muted" }, "Period"),
       select([7, 14, 30, 90], state.days, n => `${n} days`, n => { state.days = n; load(); })),
+    h("div", { class: "section-title" }, "Pending status"),
+    h("div", { class: "grid" },
+      card("Waiting, by time left", `Of ${a.ttl_hours} h; an unanswered item expires and never runs`, hbar(Object.entries(a.pending_time_left).map(([k, n]) => [k, n]), "var(--warn)")),
+      card("Waiting, by what is proposed", "", donut(a.pending_by_proposed, VERDICTS)),
+      card("Waiting, by queue", "'approval' runs an action when approved; 'analyst_review' only records your answer", hbar(Object.entries(a.pending_by_queue))),
+      card("Path of a proposal", "Totals in the audit log", hbar(o.funnel.map(f => [f.step, f.n]), "var(--accent)")),
+      card("Next to decide", "Open the Approvals tab to answer", a.pending.length ? table(["Queue", "Proposed", "Time left"], a.pending.slice(0, 6).map(p => [p.queue, badge(p.proposed_action), hoursText(p)])) : h("div", { class: "empty" }, "Nothing is waiting."))),
+    h("div", { class: "section-title" }, "Decisions"),
     h("div", { class: "grid" },
       card("Link decisions per day", "Final action after the policy", stacked(d.by_day, VERDICTS)),
       card("Final action, all scanned", `${fmt(d.scanned)} decisions`, donut(d.by_final, VERDICTS)),
       card("Messages per day", "Verdict for the whole message", stacked(m.by_day, VERDICTS)),
+      card("Activity by hour", "Decisions and messages, last 48 hours (UTC)", timeline(act.by_hour, "n", "hour")),
       card("Combined risk of each link", "Higher means more phishing-like", histogram(d.risk_histogram)),
-      card("Signals that raised risk", "How often each fired", hbar(d.top_signals)),
       card("Who decided", "Rules, the AI, or the rules after the AI failed", hbar(Object.entries(d.by_decided_by))),
+      card("Route taken", "Rules alone, or the local AI for the uncertain middle", hbar(Object.entries(d.by_route))),
       card("What happened to the decision", "automatic, or waiting for approval", hbar(Object.entries(d.by_execution))),
+      card("Policy mode when decided", "advisory, semi_auto or auto", hbar(Object.entries(d.by_policy_mode)))),
+    h("div", { class: "section-title" }, "What was seen"),
+    h("div", { class: "grid" },
+      card("Signals that raised risk", "How often each fired", hbar(d.top_signals)),
       card("Brands imitated", "From the typosquatting module", hbar(d.brands)),
-      card("Waiting for a person", "Open the Approvals tab to decide", a.pending.length ? table(["Queue", "Proposed", "Age"], a.pending.slice(0, 5).map(p => [p.queue, badge(p.proposed_action), hoursText(p)])) : h("div", { class: "empty" }, "Nothing is waiting."))));
+      card("Techniques of imitation", "How the look-alike was made", hbar(d.techniques)),
+      card("Domain endings", "Suffix of the link's domain", hbar(d.suffixes)),
+      card("Age of the domain", "Bucketed when stored", hbar(Object.entries(d.age_buckets))),
+      card("MITRE ATT&CK tactics", atk.entries ? `${fmt(atk.tagged)} of ${fmt(atk.entries)} records carry a tag (ATT&CK ${atk.attack_version})` : "No records", hbar((atk.tactics || []).map(t => [t.name, t.entries]), "var(--BLOCK)")),
+      card("MITRE ATT&CK techniques", "'observed' = a defining signal was present", (atk.techniques || []).length ? table(["Technique", "Records", "Observed"], atk.techniques.slice(0, 8).map(t => [t.name, fmt(t.entries), fmt(t.observed)]), [1, 2]) : h("div", { class: "empty" }, "No tags yet."))));
 }
 function tile(n, l, extra) { return h("div", { class: "tile " + (extra || "") }, h("div", { class: "n" }, n), h("div", { class: "l" }, l)); }
 function select(values, current, label, onchange) {
@@ -359,7 +412,15 @@ function drawApprovals(o) {
         ? table(["Id", "Queue", "Proposed", "Events", "Created", "Time left", "Decide"], a.pending.map(p => [h("code", {}, short(p.id, 15)), p.queue, badge(p.proposed_action), String(1 + (p.merged_events || 0)), when(p.created_ts), bar(p), buttons(p)]), [3])
         : h("div", { class: "empty" }, "Nothing is waiting for a person.")),
       card("Approvals by status", `${a.shown_of} most recent`, donut(a.by_status, Object.keys(a.by_status))),
-      card("By queue", "", hbar(Object.entries(a.by_queue)))),
+      card("By queue", "", hbar(Object.entries(a.by_queue))),
+      card("How long people took", "From the proposal to the decision", hbar(Object.entries(a.decision_time), "var(--accent)")),
+      card("Decided by", "", hbar(Object.entries(a.decided_by))),
+      card("Decided per day", "By how it ended", stacked(a.decided_per_day, ["approved", "rejected", "resolved", "expired"]))),
+    h("div", { class: "section-title" }, "Analyst feedback"),
+    h("div", { class: "grid" },
+      card("Verdicts given by people", `${fmt(o.feedback.total)} recorded; a verdict is remembered for the domain and shown with later decisions`, donut(o.feedback.by_verdict || {}, ["phishing", "benign"])),
+      card("Feedback per day", "", stacked(o.feedback.by_day || [], ["phishing", "benign"])),
+      cardWide("Latest feedback", "The domain is shown as its keyed reference", table(["When", "Verdict", "Through", "Analyst", "Domain reference"], (o.feedback.recent || []).map(f => [when(f.ts), f.verdict, f.via, f.analyst, h("code", {}, short(f.target_ref, 18))])))),
     h("div", { class: "card", style: { marginTop: "14px" } }, h("h3", {}, "Recently decided"),
       table(["Id", "Queue", "Proposed", "Status", "By", "Decision", "Note", "When"], a.recent_decided.map(p => [h("code", {}, short(p.id, 15)), p.queue, badge(p.proposed_action), p.status, p.decided_by || "-", p.decision || "-", p.note || "", when(p.decided_ts)]))));
 }
@@ -384,13 +445,15 @@ function drawActions(o) {
     h("div", { class: "note" }, "The executor is '" + o.audit.status.executor + "'. 'simulated' means the system records that it would have quarantined or blocked, without touching a mail server. A block cannot be released; everything else can."),
     h("div", { class: "grid", style: { marginTop: "10px" } },
       card("Actions by status", "", donut(acts.by_status, Object.keys(acts.by_status))),
+      card("Actions by kind", "The most recent 100", donut(acts.by_action, VERDICTS)),
+      card("Who started them", "automatic = the policy allowed it; approval = a person approved", hbar(Object.entries(acts.by_source))),
       card("Recent actions", "", table(["Id", "Action", "Status", "Reversible", "Source", "Created", ""], acts.recent.map(x => [h("code", {}, short(x.id, 15)), badge(x.action), x.status, x.reversible ? "yes" : "no", x.source, when(x.created_ts), buttons(x)])))));
 }
 
 // ---------- mail ----------
 function drawMail(o) {
   const root = clear(document.getElementById("tab-mail"));
-  const m = o.mail, text = o.layers.text || {}, sb = o.layers.sandbox || {};
+  const m = o.mail, mb = o.mailbox || { total: 0 }, text = o.layers.text || {}, sb = o.layers.sandbox || {};
   root.append(
     h("div", { class: "tiles" }, tile(fmt(m.scanned), "messages scanned"), tile(m.links_per_message ?? "-", "links per message"), tile(fmt(m.raised_by_mail_rules), "raised by mail rules"),
       tile(text.available ? "On" : "Off", "text layer" + (text.model_name ? ` (${text.model_name})` : "")), tile(sb.enabled ? "On" : "Off", "sandbox layer")),
@@ -398,7 +461,17 @@ function drawMail(o) {
       card("Verdict per message", "", donut(m.by_verdict, VERDICTS)),
       card("Where the verdict came from", "'links' = the link checks decided; 'mail' = a message rule raised it", hbar(Object.entries(m.by_source))),
       card("Message signals", "Mail rules, text model and sandbox", hbar(m.top_signals)),
-      card("Messages per day", "", stacked(m.by_day, VERDICTS))));
+      card("Messages per day", "", stacked(m.by_day, VERDICTS)),
+      card("Mail rules that fired", "A rule combines signals into an action", hbar(m.rules_fired)),
+      card("Links in a message", "4 means four or more", hbar(Object.entries(m.links_found).sort((x, y) => Number(x[0]) - Number(y[0])).map(([k, n]) => [k + " link" + (k === "1" ? "" : "s"), n]), "var(--accent)")),
+      card("Verdict of the links alone", "Before the message rules and the text layer", donut(m.by_link_verdict, VERDICTS))),
+    h("div", { class: "section-title" }, "Mailbox actions"),
+    mb.total ? h("div", { class: "grid" },
+      card("What was done to mailboxes", `${fmt(mb.total)} recorded`, hbar(Object.entries(mb.by_action))),
+      card("Done or not", "'not done' = the system chose the action, the mailbox step did not run or failed", donut(mb.by_done, ["done", "not done"])),
+      card("Per day", "", stacked(mb.by_day, ["flag", "move"])),
+      cardWide("Latest mailbox actions", "", table(["When", "Verdict", "Action", "Done"], mb.recent.map(r => [when(r.ts), badge(r.verdict), r.action, r.done ? "yes" : "no"]))))
+      : h("div", { class: "note" }, "No mailbox action has been recorded. They appear when the mail workflow moves or labels a message."));
 }
 
 // ---------- layers ----------
@@ -418,13 +491,24 @@ function drawSystem(o) {
     card("Sandbox", "Opens a grey link in an isolated browser", kv([["Enabled", dot(sb.enabled ? "ok" : "warn", sb.enabled ? "yes" : "no (default)")], ["Reachable", sb.reachable === null || sb.reachable === undefined ? "-" : String(sb.reachable)], ["Opens links rated", (sb.detonate_when || []).join(", ")], ["Links per message", sb.max_per_message]]),
       sb.budget ? gauge(sb.budget.used, sb.budget.per_hour, "Hourly budget") : null),
     card("Threat feeds", intel.enabled ? "Layer 1 lookups" : "Switched off (INTEL_ENABLED=false)", feeds.length ? kv(feeds.map(([name, info]) => [name, typeof info === "object" ? Object.entries(info).filter(p => typeof p[1] !== "object").map(p => `${p[0]}: ${p[1]}`).join(", ") : String(info)])) : h("div", { class: "empty" }, "No feed data loaded.")),
-    card("Privacy", "What leaves the system is pseudonymous", kv([["Profile", pr.profile], ["Pseudonyms", pr.hash ? `${pr.hash.algorithm}, ${pr.hash.length_hex} hex` : "-"], ["Key id", pr.key ? pr.key.key_id : "-"], ["Time granularity", pr.time_granularity]]))));
+    card("Privacy", "What leaves the system is pseudonymous", kv([["Profile", pr.profile], ["Pseudonyms", pr.hash ? `${pr.hash.algorithm}, ${pr.hash.length_hex} hex` : "-"], ["Key id", pr.key ? pr.key.key_id : "-"], ["Time granularity", pr.time_granularity]]),
+      pr.stats ? kv([["Exports made (since start)", fmt(pr.stats.exports)], ["Exports blocked by the leak scan", fmt(pr.stats.blocked)], ["Scans run", fmt(pr.stats.scans)], ["Findings in those scans", fmt(pr.stats.scan_findings)]]) : null)));
 }
 
 // ---------- audit ----------
 async function anchorNow() {
   if (!needsToken()) return;
   try { const r = await post("/audit/anchor", {}, true); toast("anchor written at entry " + r.seq); await load(); } catch (error) { toast(error.message); }
+}
+async function lookupEvent() {
+  const out = clear(document.getElementById("lookupout")), id = document.getElementById("lookupid").value.trim();
+  if (!id) { out.append(h("div", { class: "note" }, "Type an event id first.")); return; }
+  try {
+    const r = await post("/audit/lookup", { event_id: id });
+    if (!r.found) { out.append(h("div", { class: "note" }, "Nothing is stored for that id. Reference " + short(r.record_ref, 16) + "...")); return; }
+    out.append(h("div", { class: "muted" }, `${r.entries.length} entries for reference ${short(r.record_ref, 16)}...`),
+      ...r.entries.map(e => h("div", { style: { margin: "8px 0" } }, h("b", {}, `#${e.seq} ${e.kind}`), h("span", { class: "muted" }, "  " + when(e.ts) + "  hash " + short(e.hash, 10)), h("div", { class: "kv-pre" }, JSON.stringify(e.payload, null, 1)))));
+  } catch (error) { out.append(h("div", { class: "note" }, error.message)); }
 }
 function drawAudit(o) {
   const root = clear(document.getElementById("tab-audit"));
@@ -436,7 +520,9 @@ function drawAudit(o) {
       tile(Math.round(s.database.bytes / 1024) + " KB", "database")),
     h("div", { class: "note" }, "Every entry holds the hash of the one before it, and the database refuses to edit or delete an entry, so a change is found by 'verify'. An anchor records the head of the log in a separate file; it is what reveals a log cut short at the end. First break found: " + (v.first_break ? `entry ${v.first_break.seq}, ${v.first_break.reason}` : "none") + "."),
     h("div", { class: "row", style: { margin: "10px 0" } }, h("button", { onclick: () => load() }, "Verify again"), h("button", { onclick: anchorNow }, "Write an anchor now"), h("span", { class: "muted" }, "Head: "), h("code", {}, short(s.head.hash, 16) + "..."), h("span", { class: "muted" }, "at entry " + s.head.seq)),
-    h("div", { class: "grid" },
+    cardWide("Find what happened to one event", "Type the event id as it was sent. It is turned into its keyed reference here in the API and nothing is stored", h("div", {},
+      h("div", { class: "row" }, h("input", { id: "lookupid", size: 36, placeholder: "e.g. SEED-1234567", autocomplete: "off" }), h("button", { class: "primary", onclick: lookupEvent }, "Look up")), h("div", { id: "lookupout", style: { marginTop: "10px" } }))),
+    h("div", { class: "grid", style: { marginTop: "14px" } },
       card("Entries by kind", "", hbar(Object.entries(s.by_kind).sort((x, y) => y[1] - x[1]))),
       card("Newest entries", "No address, text or link of a message is ever stored here", table(["Seq", "Time", "Kind", "Subject", "Hash"], o.recent_entries.map(e => [String(e.seq), when(e.ts), e.kind, h("code", {}, short(e.subject, 18)), h("code", {}, short(e.hash, 12))]), [0]))));
 }
@@ -467,8 +553,10 @@ function drawEvaluation() {
     root.append(
       h("div", { class: "tiles" }, tile(fmt(a.meta.used), "messages used (of " + fmt(a.meta.read) + " read)"), tile(fmt(a.phishing), "phishing"), tile(fmt(benign), "benign"), tile(a.meta.feeds ? "on" : "off", "threat feeds"), tile(a.meta.text_model || "none", "text model")),
       h("div", { class: "grid" },
-        cardWide("What each layer adds", "Recall and false-alarm rate with 95% intervals. Dot = estimate, line = interval. 'links+X' adds one family to the link checks; 'full-X' takes one away from everything", ablationTable(names.map(n => [n, a.configs[n]]))),
-        cardWide("What each family changes", "Same messages on both sides; percentage points, with 95% interval; p = McNemar", table(["Comparison", "Recall", "p", "False alarms", "p"], Object.entries(a.compare).map(([name, c]) => [name, diffText(c.recall_difference), pText(c.mcnemar_phishing), diffText(c.false_positive_rate_difference), pText(c.mcnemar_benign)]))),
+        cardWide("What each layer adds", "Recall and false-alarm rate with 95% intervals. Dot = estimate, line = interval. 'links+X' adds one family to the link checks; 'full-X' takes one away from everything", h("div", {},
+          ablationTable(names.map(n => [n, a.configs[n]])),
+          csvButton("Download CSV", "layers-" + a.meta.name, ["configuration", "recall", "recall_low", "recall_high", "false_alarm_rate", "false_alarm_low", "false_alarm_high", "precision"], names.map(n => { const c = a.configs[n]; return [n, c.recall, c.recall_ci[0], c.recall_ci[1], c.false_positive_rate, c.false_positive_rate_ci[0], c.false_positive_rate_ci[1], c.precision]; })))),
+        cardWide("What each family changes", "Same messages on both sides; percentage points, with 95% interval; p = McNemar", h("div", {}, csvButton("Download CSV", "families-" + a.meta.name, ["comparison", "recall_diff", "recall_low", "recall_high", "recall_p", "false_alarm_diff", "fa_low", "fa_high", "fa_p"], Object.entries(a.compare).map(([n, c]) => [n, c.recall_difference.value, c.recall_difference.ci[0], c.recall_difference.ci[1], (c.mcnemar_phishing || {}).p_value, c.false_positive_rate_difference.value, c.false_positive_rate_difference.ci[0], c.false_positive_rate_difference.ci[1], (c.mcnemar_benign || {}).p_value])), table(["Comparison", "Recall", "p", "False alarms", "p"], Object.entries(a.compare).map(([name, c]) => [name, diffText(c.recall_difference), pText(c.mcnemar_phishing), diffText(c.false_positive_rate_difference), pText(c.mcnemar_benign)])))),
         cardWide("By source", "Share flagged by the full pipeline and by the links alone. Recall differs by source, so do not compare sources with each other", table(["Source", "Class", "Messages", "Full", "Links only"], Object.entries(a.by_source).map(([name, x]) => [name, x.label, fmt(x.messages), `${pct(x.rate)} [${pct(x.ci[0])}-${pct(x.ci[1])}]`, pct((a.by_source_links_only[name] || {}).rate)]))),
         card("Verdicts of the full pipeline on phishing", "Where the phishing messages ended up", donut(a.verdicts_full, VERDICTS)),
         card("Time per message", "Milliseconds on this machine; the AI and the sandbox are not included", table(["Part", "Mean", "Median", "95th"], Object.entries(a.timing).map(([name, t]) => [name, String(t.mean), String(t.median), String(t.p95)]), [1, 2, 3])),
@@ -496,6 +584,28 @@ function checksGrid(r) {
 }
 function experimentsTable(list) {
   return table(["Run", "Config", "Dataset", "Events", "Recall", "FP rate", "AUC", "AI calls", "ms"], list.map(x => [h("span", {}, x.run, x.synthetic ? h("span", { class: "chip" }, "SYNTH") : null, x.stub_ai ? h("span", { class: "chip" }, "STUB") : null), x.config, x.dataset || "-", fmt(x.events), pct(x.recall), pct(x.false_positive_rate), x.auc === null || x.auc === undefined ? "-" : Number(x.auc).toFixed(3), fmt(x.ai_calls), x.mean_ms === null || x.mean_ms === undefined ? "-" : Number(x.mean_ms).toFixed(1)]), [3, 4, 5, 6, 7, 8]);
+}
+
+// ---------- policy (read-only) ----------
+function drawPolicy(o) {
+  const root = clear(document.getElementById("tab-policy")), c = o.settings || {};
+  if (!c.policy) { root.append(h("div", { class: "note" }, "The settings could not be read.")); return; }
+  const modes = Object.entries(c.policy.modes);
+  const cell = (rule, action) => rule.automatic.includes(action) ? h("td", { class: "yes" }, "automatic") : (rule.automatic_if_certain || []).includes(action) ? h("td", { class: "cond" }, "if certain") : h("td", { class: "no" }, "needs approval");
+  root.append(
+    h("div", { class: "note" }, "These are the rules in force now, read from the data files. They cannot be changed from this page; edit the file and restart the API. The thresholds are heuristics chosen by reasoning, and Phase 14 measured them."),
+    h("div", { class: "section-title" }, "What may happen without a person"),
+    cardWide("Policy mode: " + c.policy.mode + " (now active)", "Per mode, which final actions run automatically. Everything else waits for Approve", h("div", { class: "scroll" }, h("table", { class: "matrix" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Mode"), VERDICTS.map(a => h("th", {}, a)))),
+      h("tbody", {}, modes.map(([name, rule]) => h("tr", {}, h("td", {}, name + (name === c.policy.mode ? " (active)" : "")), VERDICTS.map(a => cell(rule, a)))))))),
+    h("div", { class: "grid", style: { marginTop: "14px" } },
+      card("Circuit breaker", c.policy.circuit_breaker.why || "", kv([["Disruptive actions allowed", c.policy.circuit_breaker.max_disruptive_per_window], ["Window (seconds)", c.policy.circuit_breaker.window_seconds]])),
+      card("Policy rules", "Checked after the recommendation, before anything runs", table(["Rule", "Why"], c.policy.rules.map(r => [h("code", {}, r.id), r.why || ""]))),
+      card("Router: " + c.routing.mode, `Who decides: rules, or the local AI (assumed ${(c.routing.assumed_ai_ms / 1000).toFixed(0)} s a call)`, table(["Rule", "Goes to", "Why"], c.routing.rules.map(r => [h("code", {}, r.id), r.path, r.why || ""])))),
+    h("div", { class: "section-title" }, "How signals combine"),
+    h("div", { class: "grid" },
+      cardWide(`Correlation rules (${c.correlation.enabled ? "on" : "off"})`, "A combination of signals that is worse than the signals alone", table(["Rule", "Added risk", "Why"], c.correlation.rules.map(r => [h("code", {}, r.id), r.risk === null || r.risk === undefined ? "-" : String(r.risk), r.why || ""]), [1])),
+      cardWide(`Mail rules (${c.mail_rules.length})`, "A message-level action when these message signals appear", table(["Rule", "Needs", "Action", "Link at least"], c.mail_rules.map(r => [h("code", {}, r.id), r.needs.join(", "), badge(r.action), r.link_at_least || "-"])))));
 }
 
 // ---------- try it ----------
@@ -579,6 +689,17 @@ function schedule() {
   state.timer = setInterval(() => { if (document.getElementById("auto").checked && !["tryit", "evaluation"].includes(state.tab) && document.visibilityState === "visible") load(); }, 30000);
 }
 document.getElementById("refresh").addEventListener("click", async () => { state.evaluation = null; await load(); if (state.tab === "evaluation") drawEvaluation(); toast("refreshed"); });
+document.getElementById("exportjson").addEventListener("click", () => {
+  if (!state.overview) { toast("Nothing is loaded yet."); return; }
+  download("dashboard-" + stamp() + ".json", JSON.stringify({ exported: new Date().toISOString(), overview: state.overview, evaluation: state.evaluation }, null, 1), "application/json");
+});
+document.getElementById("print").addEventListener("click", () => {
+  const all = [...document.querySelectorAll("section.tab")];
+  state.evaluation === null && loadEvaluation().then(() => { drawEvaluation(); });
+  for (const t of TABS) { const keep = state.tab; state.tab = t[0]; try { render(); } catch (e) { /* a view that cannot draw is skipped */ } state.tab = keep; }
+  all.forEach(n => n.classList.add("printing"));
+  setTimeout(() => { window.print(); all.forEach(n => n.classList.remove("printing")); show(); }, 400);
+});
 document.getElementById("theme").addEventListener("click", () => {
   const root = document.documentElement;
   const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;

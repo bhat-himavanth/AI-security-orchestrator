@@ -35,7 +35,7 @@ test_text "main.py mounts the dashboard" "$(cat backend/app/main.py)" 'app.inclu
 $RUN test -f app/web/dashboard.html && pass "the page is inside the running image" || fail "the page is not in the image (rebuild: docker compose up -d --build)"
 
 echo "--- offline suites"
-suite "Dashboard tests" "Passed: 57   Failed: 0" "$UNIT_CMD"
+suite "Dashboard tests" "Passed: 83   Failed: 0" "$UNIT_CMD"
 out=$($ASSURE_UNIT_CMD 2>&1)
 test_text "Assurance tests unchanged" "$out" 'all passed'
 suite "Final evaluation unit tests unchanged" "Passed: 105   Failed: 0" "$FINAL_UNIT_CMD"
@@ -51,7 +51,7 @@ test_text "GET /dashboard answers 200" "$headers" '^HTTP/[0-9.]+ 200'
 test_text "... as HTML" "$headers" '[Cc]ontent-[Tt]ype: text/html'
 test_text "... not cached" "$headers" '[Cc]ache-[Cc]ontrol: no-store'
 test_text "... with a policy that allows no outside connection" "$headers" "[Cc]ontent-[Ss]ecurity-[Pp]olicy: default-src 'none'.*connect-src 'self'"
-test_text "The page has its title and the eight views" "$(cat /tmp/validate21.html)" 'AI Security Orchestrator.*tab-tryit|tab-tryit'
+test_text "The page has its title and the nine views" "$(cat /tmp/validate21.html)" 'AI Security Orchestrator.*tab-tryit|tab-tryit'
 if grep -Eqi '<script[^>]+src=|<link |@import|url\(https?:' /tmp/validate21.html; then fail "The page loads something from outside"; else pass "The page loads nothing from outside"; fi
 rm -f /tmp/validate21.html
 
@@ -65,6 +65,12 @@ test_json "the audit chain is reported intact" "$overview" '.audit.verify.ok == 
 test_json "pending approvals each carry the hours left" "$overview" '[.approvals.pending[] | has("hours_left")] | all'
 test_json "the risk histogram has ten bins" "$overview" '.decisions.risk_histogram | length == 10'
 test_json "the per-day series covers the period (30 days)" "$overview" '(.decisions.by_day | length) == 30'
+test_json "the pending status is broken down by time left, proposal and queue" "$overview" '(.approvals.pending_time_left | length == 5) and (.approvals | has("pending_by_proposed") and has("pending_by_queue") and has("oldest_pending_hours") and has("decision_time") and has("decided_by"))'
+test_json "the approval funnel has five steps" "$overview" '.funnel | length == 5'
+test_json "activity by hour covers 48 hours" "$overview" '.activity.by_hour | length == 48'
+test_json "feedback, mailbox actions and ATT&CK are summarised" "$overview" 'has("feedback") and has("mailbox") and has("attack") and (.attack | has("tactics") and has("techniques"))'
+test_json "the active policy, router and rules are listed" "$overview" '.settings | has("policy") and has("routing") and has("mail_rules") and has("correlation") and (.mail_rules | length > 0)'
+test_json "mail summary has the rules that fired and the links per message" "$overview" '.mail | has("rules_fired") and has("links_found") and has("by_link_verdict")'
 test_json "the layers include the AI, text, sandbox, policy and privacy" "$overview" '.layers | has("ai") and has("text") and has("sandbox") and has("policy") and has("privacy")'
 if echo "$overview" | grep -Eq '@|https?://'; then fail "The overview holds an address or a link"; else pass "The overview holds no address and no link"; fi
 test_absent "The overview holds no key material" "$overview" '"secret"'

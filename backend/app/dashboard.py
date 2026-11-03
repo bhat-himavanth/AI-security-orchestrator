@@ -12,6 +12,9 @@ page's memory only.
     GET /dashboard/api/evaluation       stored evaluation runs (Phase 20), the assurance result, and the link-level experiment runs
 
 What is shown is what the audit log already holds, which is pseudonymous: no address, text or link of a message.
+
+Phase 21b adds the rest of what the system holds: the pending items by age and kind, how people decided and how fast, analyst feedback,
+mailbox actions, ATT&CK tactics, activity by hour, the mail rules that fired, and the active policy, routing and mail rules (read-only).
 """
 import json
 import logging
@@ -21,10 +24,11 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
-from app import adaptive, ai, experiment, finaleval, policy, privacy, sandbox, textclf
+from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, sandbox, textclf
 from app.audit import MAX_LIMIT, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
 from app.intel.paths import intel_enabled
+from app.security_modules.utils import load_data
 
 router = APIRouter()
 PAGE = Path(__file__).parent / "web" / "dashboard.html"
@@ -89,6 +93,27 @@ def risk_histogram(values: list[float]) -> list[int]:
     return bins
 
 
+def hourly(entries: list[dict], hours: int = 48) -> list[dict]:
+    """Entries per hour for the last `hours` hours, oldest first, with empty hours kept."""
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    table = {(now - timedelta(hours=offset)).strftime("%Y-%m-%dT%H"): 0 for offset in range(hours - 1, -1, -1)}
+    for entry in entries:
+        key = entry["ts"][:13]
+        if key in table:
+            table[key] += 1
+    return [{"hour": hour, "n": n} for hour, n in table.items()]
+
+
+def bucket(value: float | None, edges: list[tuple[str, float]], last: str) -> str | None:
+    """The label of the first edge the value is below; `last` if it is above all of them."""
+    if value is None:
+        return None
+    for label, limit in edges:
+        if value < limit:
+            return label
+    return last
+
+
 def decisions_summary(entries: list[dict], days: int) -> dict:
     exports = [entry["payload"].get("export", {}) for entry in entries]
     signals: dict = {}
@@ -122,8 +147,16 @@ def mail_summary(entries: list[dict], days: int) -> dict:
         for name in payload.get("signals", []):
             signals[name] = signals.get(name, 0) + 1
     signals = dict(sorted(signals.items(), key=lambda pair: -pair[1]))
+    rules: dict = {}
+    for payload in payloads:
+        for name in payload.get("rules", []):
+            rules[name] = rules.get(name, 0) + 1
+    rules = dict(sorted(rules.items(), key=lambda pair: -pair[1]))
     return {
         "scanned": len(entries),
+        "rules_fired": top(rules, 12),
+        "links_found": count_by(payloads, lambda p: str(min(p.get("links_found", 0), 4)) if isinstance(p.get("links_found"), int) else None),
+        "by_link_verdict": count_by(payloads, lambda p: p.get("link_verdict")),
         "by_verdict": count_by(payloads, lambda p: p.get("verdict")),
         "by_source": count_by(payloads, lambda p: p.get("source")),
         "by_day": per_day([(entry["ts"][:10], entry["payload"].get("verdict", "")) for entry in entries], days),
@@ -141,20 +174,84 @@ def hours_left(created: str, ttl_hours: int) -> float | None:
     return round(ttl_hours - (datetime.now(timezone.utc) - made).total_seconds() / 3600, 1)
 
 
-def approvals_summary(store) -> dict:
+TIME_LEFT = [("expired", 0), ("under 6 h", 6), ("6 to 24 h", 24), ("24 to 48 h", 48)]
+DECISION_TIME = [("under 1 h", 1), ("1 to 6 h", 6), ("6 to 24 h", 24)]
+
+
+def parse_time(text: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
+    except ValueError:
+        return None
+
+
+def approvals_summary(store, days: int = 30) -> dict:
     ttl = audit_config()["approvals"]["ttl_hours"]
     everything = store.list_approvals(None, None, MAX_LIMIT)
     pending = [item for item in everything if item["status"] == "pending"]
     for item in pending:
         item["hours_left"] = hours_left(item["created_ts"], ttl)
     decided = [item for item in everything if item["status"] != "pending"]
+    waits = []
+    for item in decided:
+        made, done = parse_time(item["created_ts"]), parse_time(item["decided_ts"])
+        if made and done:
+            waits.append((done - made).total_seconds() / 3600)
+    ages = [ttl - item["hours_left"] for item in pending if item["hours_left"] is not None]
     return {
         "ttl_hours": ttl,
         "by_status": count_by(everything, lambda a: a["status"]),
         "by_queue": count_by(everything, lambda a: a["queue"]),
         "pending": pending[:100],
+        "pending_by_proposed": count_by(pending, lambda a: a["proposed_action"]),
+        "pending_by_queue": count_by(pending, lambda a: a["queue"]),
+        "pending_time_left": {label: sum(1 for item in pending if bucket(item["hours_left"], TIME_LEFT, "over 48 h") == label) for label in [*[b[0] for b in TIME_LEFT], "over 48 h"]},
+        "oldest_pending_hours": round(max(ages), 1) if ages else None,
+        "decided_by": count_by(decided, lambda a: a["decided_by"]),
+        "decision_time": count_by(waits, lambda w: bucket(w, DECISION_TIME, "over 24 h")),
+        "decided_per_day": per_day([((item["decided_ts"] or "")[:10], item["status"]) for item in decided], days),
         "recent_decided": decided[-30:][::-1],
         "shown_of": len(everything),
+    }
+
+
+def feedback_summary(entries: list[dict], days: int) -> dict:
+    payloads = [entry["payload"] for entry in entries]
+    return {
+        "total": len(entries),
+        "by_verdict": count_by(payloads, lambda p: p.get("verdict")),
+        "by_via": count_by(payloads, lambda p: p.get("via")),
+        "by_analyst": count_by(payloads, lambda p: p.get("analyst")),
+        "by_day": per_day([(entry["ts"][:10], entry["payload"].get("verdict", "")) for entry in entries], days),
+        "recent": [{"ts": entry["ts"], "verdict": entry["payload"].get("verdict"), "via": entry["payload"].get("via"), "analyst": entry["payload"].get("analyst"), "target_ref": entry["payload"].get("target_ref")} for entry in entries[-15:]][::-1],
+    }
+
+
+def mailbox_summary(entries: list[dict], days: int) -> dict:
+    payloads = [entry["payload"] for entry in entries]
+    return {
+        "total": len(entries),
+        "by_action": count_by(payloads, lambda p: p.get("action")),
+        "by_verdict": count_by(payloads, lambda p: p.get("verdict")),
+        "by_done": count_by(payloads, lambda p: "done" if p.get("done") else "not done"),
+        "by_day": per_day([(entry["ts"][:10], entry["payload"].get("action", "")) for entry in entries], days),
+        "recent": [{"ts": entry["ts"], "verdict": entry["payload"].get("verdict"), "action": entry["payload"].get("action"), "done": bool(entry["payload"].get("done"))} for entry in entries[-15:]][::-1],
+    }
+
+
+def attack_summary(entries: list[dict]) -> dict:
+    found = attack.summarize_entries(entries)
+    return {key: found[key] for key in ("attack_version", "entries", "tagged", "clean", "risk_without_tag", "techniques", "tactics")}
+
+
+def settings_view() -> dict:
+    """The rules that are in force now, read from the data files. Nothing here can be changed from the page."""
+    policy_config, routing, mail_rules, correlation = load_data("policy.json"), load_data("routing.json"), load_data("mailrules.json"), load_data("correlation.json")
+    return {
+        "policy": {"mode": policy_config["mode"], "modes": policy_config["modes"], "rules": [{"id": rule["id"], "why": rule.get("why")} for rule in policy_config["rules"]], "circuit_breaker": policy_config["circuit_breaker"]},
+        "routing": {"mode": routing["mode"], "assumed_ai_ms": routing.get("assumed_ai_ms"), "rules": [{"id": rule["id"], "path": rule["path"], "why": rule.get("why")} for rule in routing["rules"]]},
+        "mail_rules": [{"id": rule["id"], "action": rule["action"], "needs": rule.get("all") or rule.get("any") or [], "link_at_least": rule.get("link_at_least")} for rule in mail_rules["rules"]],
+        "correlation": {"enabled": correlation["enabled"], "rules": [{"id": rule["id"], "risk": rule.get("risk"), "why": rule.get("why")} for rule in correlation["rules"]]},
     }
 
 
@@ -176,7 +273,7 @@ def layers() -> dict:
         "intel": {"enabled": intel_enabled(), "feeds": safely(intel_store.feed_status, {}), "last_update": intel_update.last_result},
         "policy": safely(policy.stats_report, {}),
         "adaptive": safely(adaptive.stats_report, {}),
-        "privacy": safely(lambda: {key: value for key, value in privacy.privacy_summary().items() if key in ("profile", "hash", "key", "time_granularity")}, {}),
+        "privacy": safely(lambda: {key: value for key, value in privacy.privacy_summary().items() if key in ("profile", "hash", "key", "time_granularity", "stats")}, {}),
         "policy_modes": safely(lambda: policy.policy_summary().get("modes"), None),
     }
 
@@ -186,16 +283,26 @@ def overview(days: int = 30, scan: int = DEFAULT_SCAN) -> dict:
     status = store.status()
     decisions = recent("decision", store, scan)
     mail = recent("mail_verdict", store, scan)
+    feedback = recent("feedback", store, 500)
+    mailbox = recent("mailbox_action", store, 500)
     actions = store.list_actions(None, 100)
+    kinds = status["by_kind"]
+    newest = [entry["ts"] for entry in (decisions[-1:] + mail[-1:])]
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "days": days,
         "audit": {"status": status, "verify": store.verify()},
         "decisions": decisions_summary(decisions, days),
         "mail": mail_summary(mail, days),
-        "approvals": approvals_summary(store),
-        "actions": {"by_status": count_by(actions, lambda a: a["status"]), "recent": actions[:30]},
+        "approvals": approvals_summary(store, days),
+        "funnel": [{"step": label, "n": kinds.get(kind, 0)} for label, kind in (("proposed", "approval_requested"), ("joined an open item", "approval_merged"), ("decided by a person", "approval_decided"), ("action executed", "action_executed"), ("action released", "action_released"))],
+        "feedback": safely(lambda: feedback_summary(feedback, days), {}),
+        "mailbox": safely(lambda: mailbox_summary(mailbox, days), {}),
+        "attack": safely(lambda: attack_summary(decisions + mail), {}),
+        "activity": {"by_hour": hourly(decisions + mail), "last_decision": decisions[-1]["ts"] if decisions else None, "last_message": mail[-1]["ts"] if mail else None, "newest": max(newest) if newest else None},
+        "actions": {"by_status": count_by(actions, lambda a: a["status"]), "by_action": count_by(actions, lambda a: a["action"]), "by_source": count_by(actions, lambda a: a["source"]), "recent": actions[:30]},
         "layers": layers(),
+        "settings": safely(settings_view, {}),
         "recent_entries": [{key: entry[key] for key in ("seq", "ts", "kind", "subject", "hash")} for entry in store.entries(None, None, max(0, status["head"]["seq"] - 25), 25)][::-1],
     }
 

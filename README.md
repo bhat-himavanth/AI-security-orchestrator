@@ -50,6 +50,7 @@ flowchart TD
 | 19b | Two repairs: sandbox brand rule asks whether the brand is prominent; Gmail label filter and dropped terms for the text model. Retrained on own modern mail: 1.9% of held-out own mail flagged (was 85%); text layer left off | 173 + 38 unit, 49 browser, 13 live | `phase-19b` | [doc](docs/phase-19b-documentation.md) |
 | 20 | Final evaluation: mail-layer ablation with intervals, cost and AI/sandbox frequency; 32 privacy, audit and override checks. Own-inbox false alarms 2.2% (full), AI about 24 s per call | 105 + 32 assurance, 26 validate | `phase-20` | [doc](docs/phase-20-documentation.md) |
 | 21 | Dashboard: one page for approvals, decisions, mail, layer health, audit and the evaluation; approve, reject and release from it; read-only summaries, no external resource | 57 unit, 35 validate | `phase-21` | [doc](docs/phase-21-documentation.md) |
+| 21b | Dashboard completion: pending status, funnel, activity, decided items, privacy counters, policy view, CSV/JSON export | 83 + 41 checks | `phase-21b` | [doc](docs/phase-21b-documentation.md) |
 
 ## Run locally
 

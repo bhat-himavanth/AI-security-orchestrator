@@ -31,6 +31,27 @@ check("hours_left counts down from the creation time", abs(dashboard.hours_left(
 check("hours_left is negative once expired", dashboard.hours_left((datetime.now(timezone.utc) - timedelta(hours=80)).isoformat(), 72) < 0)
 check("hours_left on a bad date is None", dashboard.hours_left("not a date", 72) is None)
 check("count_by skips missing values and sorts by size", list(dashboard.count_by([{"a": "x"}, {"a": "y"}, {"a": "y"}, {}], lambda i: i.get("a")).items()) == [("y", 2), ("x", 1)])
+now_hour = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
+hours = dashboard.hourly([{"ts": now_hour + ":10:00Z"}, {"ts": now_hour + ":50:00Z"}, {"ts": "1999-01-01T00:00:00Z"}], 48)
+check("hourly keeps 48 hours, counts the current one, drops older entries", len(hours) == 48 and hours[-1] == {"hour": now_hour, "n": 2} and sum(h["n"] for h in hours) == 2)
+check("bucket picks the first edge the value is below", dashboard.bucket(5, dashboard.TIME_LEFT, "over 48 h") == "under 6 h" and dashboard.bucket(-1, dashboard.TIME_LEFT, "x") == "expired" and dashboard.bucket(60, dashboard.TIME_LEFT, "over 48 h") == "over 48 h" and dashboard.bucket(None, dashboard.TIME_LEFT, "x") is None)
+class FakeApprovals:
+    """Approvals with known ages: one waiting for 2 h, one waiting for 70 h, one decided after 5 h, one after 30 min."""
+    def __init__(self):
+        now = datetime.now(timezone.utc)
+        stamp = lambda hours: (now - timedelta(hours=hours)).isoformat()
+        row = lambda ident, made, status, done=None: {"id": ident, "created_ts": stamp(made), "decided_ts": stamp(done) if done is not None else None, "status": status, "queue": "approval", "proposed_action": "QUARANTINE", "decided_by": "x" if done is not None else None}
+        self.rows = [row("a", 2, "pending"), row("b", 70, "pending"), row("c", 6, "approved", 1), row("d", 1, "rejected", 0.5)]
+
+    def list_approvals(self, status, queue, limit):
+        return [dict(r) for r in self.rows]
+
+
+appr = dashboard.approvals_summary(FakeApprovals(), 7)
+check("pending are bucketed by time left (70 h waiting of 72 is under 6 h left)", appr["pending_time_left"] == {"expired": 0, "under 6 h": 1, "6 to 24 h": 0, "24 to 48 h": 0, "over 48 h": 1}, str(appr["pending_time_left"]))
+check("decision time is the wait from proposal to decision", appr["decision_time"] == {"1 to 6 h": 1, "under 1 h": 1}, str(appr["decision_time"]))
+check("oldest pending is the longest wait", abs(appr["oldest_pending_hours"] - 70) < 0.2)
+check("mail_summary caps links at four", dashboard.mail_summary([{"ts": "2026-01-01T00:00:00Z", "payload": {"links_found": 9, "verdict": "ALLOW"}}], 3)["links_found"] == {"4": 1})
 check("safely returns the fallback", dashboard.safely(lambda: 1 / 0, "fb") == "fb")
 
 
@@ -95,21 +116,23 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
             for n in range(2):
                 api.post("/analyze/audited", json={"event_id": f"T-{mode}-{n}", "payload": {"url": LINK.replace("signin", f"signin{n}"), "domain_age_days": 3}}, params={"mode": "baseline_only", "policy_mode": mode})
         api.post("/analyze/audited", json={"event_id": "T-benign", "payload": {"url": "https://www.wikipedia.org/", "domain_age_days": 9000}}, params={"mode": "baseline_only", "policy_mode": "auto"})
+        api.post("/analyze/audited", json={"event_id": "T-grey", "payload": {"url": "https://t.co/q2phh6b", "domain_age_days": 2}}, params={"mode": "baseline_only", "policy_mode": "advisory"})
         mail = api.post("/ingest/email", json={"raw": EML}, params={"mode": "baseline_only", "policy_mode": "advisory"})
-        check("seed mail accepted", mail.status_code == 200, str(mail.status_code))
+        rule_mail = api.post("/ingest/email", json={"raw": (Path(dashboard.__file__).parent / "data" / "mail_samples" / "auth_fail.eml").read_text()}, params={"mode": "baseline_only", "policy_mode": "advisory"})
+        check("seed mail accepted", mail.status_code == 200 and rule_mail.status_code == 200, f"{mail.status_code} {rule_mail.status_code}")
 
         before = api.get("/audit/status").json()["entries"]
         data = api.get("/dashboard/api/overview", params={"days": 7}).json()
         after = api.get("/audit/status").json()["entries"]
         check("overview is read-only", before == after)
         status = data["audit"]["status"]
-        check("decisions scanned equals decisions logged", data["decisions"]["scanned"] == status["by_kind"]["decision"] == 8,  # 7 sent as links + 1 link inside the message
+        check("decisions scanned equals decisions logged", data["decisions"]["scanned"] == status["by_kind"]["decision"] == 10,  # 8 sent as links + 2 links inside the messages
                str(data["decisions"]["scanned"]))
-        check("mail scanned equals mail verdicts logged", data["mail"]["scanned"] == status["by_kind"]["mail_verdict"] == 1)
-        check("final actions add up to the decisions", sum(data["decisions"]["by_final"].values()) == 8)
-        check("by_day has one row per day and adds up", len(data["decisions"]["by_day"]) == 7 and sum(sum(v for k, v in r.items() if k != "day") for r in data["decisions"]["by_day"]) == 8)
-        check("histogram adds up", sum(data["decisions"]["risk_histogram"]) == 8)
-        check("messages per day add up", len(data["mail"]["by_day"]) == 7 and sum(sum(v for k, v in r.items() if k != "day") for r in data["mail"]["by_day"]) == 1)
+        check("mail scanned equals mail verdicts logged", data["mail"]["scanned"] == status["by_kind"]["mail_verdict"] == 2)
+        check("final actions add up to the decisions", sum(data["decisions"]["by_final"].values()) == 10)
+        check("by_day has one row per day and adds up", len(data["decisions"]["by_day"]) == 7 and sum(sum(v for k, v in r.items() if k != "day") for r in data["decisions"]["by_day"]) == 10)
+        check("histogram adds up", sum(data["decisions"]["risk_histogram"]) == 10)
+        check("messages per day add up", len(data["mail"]["by_day"]) == 7 and sum(sum(v for k, v in r.items() if k != "day") for r in data["mail"]["by_day"]) == 2)
         check("risk signals are counted", any(name == "brand.impersonation" for name, _ in data["decisions"]["top_signals"]), str(data["decisions"]["top_signals"][:3]))
 
         listed = api.get("/approvals", params={"status": "pending", "limit": 200}).json()
@@ -117,11 +140,39 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
         check("pending approvals match the approval endpoint", len(data["approvals"]["pending"]) == len(items) > 0, f"{len(data['approvals']['pending'])} vs {len(items)}")
         check("each pending item has hours left close to the ttl", all(0 < p["hours_left"] <= data["approvals"]["ttl_hours"] for p in data["approvals"]["pending"]))
 
+        a = data["approvals"]
+        check("pending buckets add up to the pending items", sum(a["pending_time_left"].values()) == len(a["pending"]) == sum(a["pending_by_proposed"].values()) == sum(a["pending_by_queue"].values()))
+        check("items just created have more than 48 hours left", a["pending_time_left"]["over 48 h"] == len(a["pending"]) > 0)
+        check("oldest pending is a small positive number of hours", a["oldest_pending_hours"] is not None and 0 <= a["oldest_pending_hours"] < 1)
+        check("funnel repeats the log's own counts", {f["step"]: f["n"] for f in data["funnel"]}["proposed"] == status["by_kind"].get("approval_requested", 0) and len(data["funnel"]) == 5)
+        check("activity by hour has 48 hours and holds what was just logged", len(data["activity"]["by_hour"]) == 48 and sum(h["n"] for h in data["activity"]["by_hour"]) == 12 and data["activity"]["newest"] is not None)
+        check("ATT&CK summary reports tagged records and tactics", data["attack"]["entries"] == 12 and data["attack"]["tagged"] >= 1 and len(data["attack"]["tactics"]) >= 1)
+        check("rules fired and links per message are summarised", sum(n for _, n in data["mail"]["rules_fired"]) >= 1 and sum(data["mail"]["links_found"].values()) == 2 and data["mail"]["by_link_verdict"])
+        shown = data["settings"]
+        check("settings show the active policy, router and mail rules from the files", shown["policy"]["mode"] in shown["policy"]["modes"] or shown["policy"]["mode"] == "semi_auto")
+        check("each mail rule names the signals it needs", all(r["needs"] and r["action"] for r in shown["mail_rules"]) and all(r["why"] for r in shown["routing"]["rules"]))
+        check("settings list every rule of the data files", len(shown["mail_rules"]) == len(dashboard.load_data("mailrules.json")["rules"]) and len(shown["routing"]["rules"]) == len(dashboard.load_data("routing.json")["rules"]) and len(shown["correlation"]["rules"]) == len(dashboard.load_data("correlation.json")["rules"]))
+        looked = api.post("/audit/lookup", json={"event_id": "T-advisory-0"}).json()
+        check("lookup finds an event by its id and shows only the pseudonymous record", looked["found"] and len(looked["entries"]) >= 1 and CANARY not in json.dumps(looked) and "paypal-secure-login" not in json.dumps(looked))
+        check("lookup of an unknown id finds nothing", api.post("/audit/lookup", json={"event_id": "T-nothing-here"}).json()["found"] is False)
+        noted = api.post("/ingest/outcome", json={"message_ref": mail.json()["message_ref"], "verdict": "REVIEW", "action": "flag", "done": True}, headers=auth)
+        api.post("/ingest/outcome", json={"message_ref": mail.json()["message_ref"], "verdict": "BLOCK", "action": "move", "done": False}, headers=auth)
+        api.post("/ingest/outcome", json={"message_ref": mail.json()["message_ref"], "verdict": "ALERT", "action": "flag", "done": True}, headers=auth)
+        check("mailbox outcomes are accepted with the token", noted.status_code == 200, noted.text[:100])
         proposal = next(p for p in data["approvals"]["pending"] if p["queue"] == "approval")
         decided = api.post(f"/approvals/{proposal['id']}/decide", json={"decision": "approve", "analyst": "tester"}, headers=auth)
         check("a decision from the page's endpoint works with the token", decided.status_code == 200, decided.text[:120])
         data = api.get("/dashboard/api/overview").json()
         check("decided item leaves the pending list and appears in the history", all(p["id"] != proposal["id"] for p in data["approvals"]["pending"]) and data["approvals"]["recent_decided"][0]["id"] == proposal["id"])
+        mbx = data["mailbox"]
+        check("mailbox actions are summarised", mbx["total"] == 3 and mbx["by_action"] == {"flag": 2, "move": 1} and mbx["by_done"] == {"done": 2, "not done": 1} and len(mbx["recent"]) == 3 and mbx["recent"][0]["verdict"] == "ALERT")
+        a2 = data["approvals"]
+        check("decision time, decided by and decided per day agree", sum(a2["decision_time"].values()) == 1 and a2["decided_by"] == {"tester": 1} and sum(sum(v for k, v in r.items() if k != "day") for r in a2["decided_per_day"]) == 1)
+        check("the funnel moved after the decision", {f["step"]: f["n"] for f in data["funnel"]}["decided by a person"] == 1)
+        api.post(f"/approvals/{next(p for p in data['approvals']['pending'] if p['queue'] == 'analyst_review')['id']}/decide", json={"decision": "benign", "analyst": "tester"}, headers=auth)
+        data = api.get("/dashboard/api/overview").json()
+        fb = data["feedback"]
+        check("analyst feedback is summarised", fb["total"] == 1 and fb["by_verdict"] == {"benign": 1} and fb["by_analyst"] == {"tester": 1} and len(fb["recent"]) == 1 and fb["recent"][0]["target_ref"] and sum(sum(v for k, v in r.items() if k != "day") for r in fb["by_day"]) == 1)
         check("action executed is counted", data["actions"]["by_status"].get("executed", 0) >= 1 and any(a["id"] for a in data["actions"]["recent"]))
         check("decide without the token is refused", api.post(f"/approvals/{proposal['id']}/decide", json={"decision": "reject", "analyst": "x"}).status_code == 403)
 
@@ -133,6 +184,7 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
         check("recent entries hold only seq, ts, kind, subject, hash", all(set(e) == {"seq", "ts", "kind", "subject", "hash"} for e in recent) and recent[0]["seq"] > recent[-1]["seq"])
         check("layers are all present", set(data["layers"]) >= {"ai", "text", "sandbox", "intel", "policy", "adaptive", "privacy"})
         check("privacy block does not carry key material", "secret" not in json.dumps(data["layers"]["privacy"]).lower() and "key_id" in json.dumps(data["layers"]["privacy"]))
+        check("privacy counters show the exports made and blocked", data["layers"]["privacy"]["stats"]["exports"] >= 8 and data["layers"]["privacy"]["stats"]["blocked"] == 0, str(data["layers"]["privacy"].get("stats")))
         check("days and scan are limited", api.get("/dashboard/api/overview", params={"days": 100000}).json()["days"] == 365)
 
         ev = api.get("/dashboard/api/evaluation").json()
@@ -164,7 +216,9 @@ check("page never writes HTML from data", "innerHTML" not in script and "outerHT
 check("token is not stored", not re.search(r"localStorage|sessionStorage|document\.cookie|indexedDB", script))
 check("token goes only in the header of same-origin calls", script.count("X-Audit-Token") == 1 and not re.search(r"fetch\(\s*[\"'`]https?:", script) and "XMLHttpRequest" not in script and "WebSocket" not in script and "sendBeacon" not in script)
 check("page checks the analyst id the way the API does", "^[a-z0-9_.\\-]{1,32}$" in html)
-check("page covers every view", all(f'id="tab-{t}"' in html for t in ("overview", "approvals", "actions", "mail", "system", "audit", "evaluation", "tryit")))
+check("page covers every view", all(f'id="tab-{t}"' in html for t in ("overview", "approvals", "actions", "mail", "system", "audit", "evaluation", "policy", "tryit")))
+check("page can look an event up, export and print", "/audit/lookup" in script and "Export JSON" in html and "window.print" in script and "createObjectURL" in script)
+check("page shows pending status first on the overview", script.index('"Pending status"') < script.index('"Decisions"'))
 check("page has a dark theme and a phone layout", "prefers-color-scheme: dark" in html and "viewport" in html)
 print("FAILED:" if failures else "all passed", failures)
 print(f"Passed: {passed}   Failed: {len(failures)}")
