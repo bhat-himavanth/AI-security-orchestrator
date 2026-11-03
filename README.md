@@ -51,6 +51,7 @@ flowchart TD
 | 20 | Final evaluation: mail-layer ablation with intervals, cost and AI/sandbox frequency; 32 privacy, audit and override checks. Own-inbox false alarms 2.2% (full), AI about 24 s per call | 105 + 32 assurance, 26 validate | `phase-20` | [doc](docs/phase-20-documentation.md) |
 | 21 | Dashboard: one page for approvals, decisions, mail, layer health, audit and the evaluation; approve, reject and release from it; read-only summaries, no external resource | 57 unit, 35 validate | `phase-21` | [doc](docs/phase-21-documentation.md) |
 | 21b | Dashboard completion: pending status, funnel, activity, decided items, privacy counters, policy view, CSV/JSON export | 83 + 41 checks | `phase-21b` | [doc](docs/phase-21b-documentation.md) |
+| 22 | Retention: key rotation with destruction, expiry of working tables | 193 retention tests, validate 40/0 | `phase-22` | [doc](docs/phase-22-documentation.md) |
 
 ## Run locally
 

@@ -41,7 +41,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, Field
 
 from app.intel.paths import DATA_DIR
-from app.privacy import EMAIL_RE, IPV4_RE, PrivacyExport, get_key, pseudonym, redact_text
+from app.privacy import EMAIL_RE, IPV4_RE, PrivacyExport, get_key, get_keys, pseudonym, redact_text
 from app.security_modules.utils import load_data
 
 AUDIT_VERSION = "1.0"
@@ -54,6 +54,9 @@ TARGET_PATTERN = r"^(dm|ip)_[0-9a-f]{12,32}$"
 APPROVAL_STATUS = {"approve": "approved", "reject": "rejected", "phishing": "resolved", "benign": "resolved"}
 ACTION_STATUS = {"action_planned": "planned", "action_executed": "executed", "action_failed": "failed", "action_released": "released"}
 APPROVAL_KINDS = {"approval_requested": "pending", "approval_expired": "expired"}
+TERMINAL_APPROVALS = {"approved", "rejected", "resolved", "expired"}
+TERMINAL_ACTIONS = {"executed", "released", "failed"}
+SYSTEM_KINDS = {"key_rotated", "key_destroyed", "retention_pruned"}  # written by the program itself, never by a caller
 
 
 class AuditError(Exception):
@@ -607,10 +610,58 @@ class AuditStore:
         return {"seq": row["seq"], "hash": row["hash"]}
 
     def lookup(self, event_id: str, key_info=None) -> dict:
-        """Everything stored about an event id, found through its keyed reference."""
-        record_ref = pseudonym("event", event_id, key_info or get_key())
-        found = self.entries(subject=record_ref, limit=MAX_LIMIT)
-        return {"record_ref": record_ref, "found": bool(found), "entries": found}
+        """Everything stored about an event id, found through its keyed reference.
+        Every key still held is tried (the current one and the retired ones). Records written under a destroyed key cannot be found by anyone."""
+        keys = [key_info] if key_info else get_keys()
+        refs = list(dict.fromkeys(pseudonym("event", event_id, info) for info in keys))
+        found = sorted((entry for ref in refs for entry in self.entries(subject=ref, limit=MAX_LIMIT)), key=lambda entry: entry["seq"])[:MAX_LIMIT]
+        return {"record_ref": refs[0], "found": bool(found), "entries": found, "keys_tried": len(refs)}
+
+    def latest(self, kind: str) -> dict | None:
+        with self._read() as conn:
+            row = conn.execute("SELECT * FROM audit_log WHERE kind = ? ORDER BY seq DESC LIMIT 1", (kind,)).fetchone()
+        return None if row is None else {"seq": row["seq"], "ts": row["ts"], "kind": row["kind"], "subject": row["subject"],
+                                         "payload": json.loads(row["payload"]), "hash": row["hash"]}
+
+    # -- retention --------------------------------------------------------------------------
+
+    def record_system(self, kind: str, payload: dict) -> dict:
+        """An entry the program writes about its own keys and clean-up (see retention.py). Only these kinds are allowed."""
+        if kind not in SYSTEM_KINDS:
+            raise AuditError(422, "not a system entry")
+        with self._tx() as conn:
+            seq, digest = self._append(conn, kind, "system", payload)
+        return {"seq": seq, "hash": digest}
+
+    def prune_tables(self, days: dict, dry_run: bool = False) -> dict:
+        """Remove rows from the working tables that are older than their limit. Only finished items go: an open approval
+        and a planned action stay. The hash-chained log is not touched, except for one new entry that says what was removed
+        (nothing is written when nothing was removed). The cut-off is strict (older than), so a row is never removed in
+        the same second its log entry was written."""
+        now = self.clock()
+        cutoffs = {name: _stamp(now - timedelta(days=days[name])) for name in ("approvals", "actions", "feedback", "records", "verdicts")}
+        rules = {
+            "approvals": ("approvals", "status != 'pending' AND COALESCE(decided_ts, created_ts) < ?"),
+            "actions": ("actions", "status IN ('executed', 'released', 'failed') AND COALESCE(done_ts, created_ts) < ?"),
+            "feedback": ("feedback", "ts < ?"),
+            "records": ("records", "ts < ?"),
+            "verdicts": ("verdicts", "last_seen < ?"),
+        }
+        merge_rule = f"approval_id IN (SELECT id FROM approvals WHERE {rules['approvals'][1]})"
+        deleted: dict[str, int] = {}
+        if dry_run:
+            with self._read() as conn:
+                deleted["approval_merges"] = conn.execute(f"SELECT COUNT(*) FROM approval_merges WHERE {merge_rule}", (cutoffs["approvals"],)).fetchone()[0]
+                for name, (table, where) in rules.items():
+                    deleted[name] = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", (cutoffs[name],)).fetchone()[0]
+            return {"dry_run": True, "cutoffs": cutoffs, "deleted": deleted}
+        with self._tx() as conn:
+            deleted["approval_merges"] = conn.execute(f"DELETE FROM approval_merges WHERE {merge_rule}", (cutoffs["approvals"],)).rowcount
+            for name, (table, where) in rules.items():
+                deleted[name] = conn.execute(f"DELETE FROM {table} WHERE {where}", (cutoffs[name],)).rowcount
+            if sum(deleted.values()):
+                self._append(conn, "retention_pruned", "system", {"cutoffs": cutoffs, "deleted": deleted})
+        return {"dry_run": False, "cutoffs": cutoffs, "deleted": deleted}
 
     def status(self) -> dict:
         with self._read() as conn:
@@ -676,32 +727,42 @@ class AuditStore:
             "anchors": {"checked": len(anchors), "ok": anchor_problem is None, "problem": anchor_problem}, "state": state,
         }
 
-    def _log_payloads(self) -> list[tuple[str, dict]]:
+    def _log_events(self) -> list[tuple[str, str, dict]]:
         found = []
         with self._read() as conn:
-            for row in conn.execute("SELECT kind, payload FROM audit_log ORDER BY seq"):
+            for row in conn.execute("SELECT ts, kind, payload FROM audit_log ORDER BY seq"):
                 try:
                     payload = json.loads(row["payload"])
                 except ValueError:
                     continue  # the chain check reports a damaged entry
                 if isinstance(payload, dict):
-                    found.append((row["kind"], payload))
+                    found.append((row["ts"], row["kind"], payload))
         return found
 
+    def _log_payloads(self) -> list[tuple[str, dict]]:
+        return [(kind, payload) for _, kind, payload in self._log_events()]
+
     def check_state(self) -> dict:
-        """Compare the working tables with what the log says happened."""
+        """Compare the working tables with what the log says happened.
+        A finished item whose row the retention rule removed is not a mismatch: the log says it finished before the newest cut-off it recorded."""
         approval_status: dict[str, str] = {}
         action_status: dict[str, str] = {}
-        for kind, payload in self._log_payloads():
+        approval_last: dict[str, str] = {}
+        action_last: dict[str, str] = {}
+        removed_before = {"approvals": "", "actions": ""}
+        for ts, kind, payload in self._log_events():
             approval_id, action_id = payload.get("approval_id"), payload.get("action_id")
             if kind in APPROVAL_KINDS and approval_id:
-                approval_status[approval_id] = APPROVAL_KINDS[kind]
+                approval_status[approval_id], approval_last[approval_id] = APPROVAL_KINDS[kind], ts
             elif kind == "approval_decided" and approval_id and payload.get("decision") in APPROVAL_STATUS:
-                approval_status[approval_id] = APPROVAL_STATUS[payload["decision"]]
+                approval_status[approval_id], approval_last[approval_id] = APPROVAL_STATUS[payload["decision"]], ts
             elif kind in ACTION_STATUS and action_id:
                 if kind == "action_failed" and action_status.get(action_id) == "executed":
                     continue  # a failed release leaves the action executed
-                action_status[action_id] = ACTION_STATUS[kind]
+                action_status[action_id], action_last[action_id] = ACTION_STATUS[kind], ts
+            elif kind == "retention_pruned" and isinstance(payload.get("cutoffs"), dict):
+                for name in removed_before:
+                    removed_before[name] = max(removed_before[name], str(payload["cutoffs"].get(name, "")))
         mismatches = []
         with self._read() as conn:
             for row in conn.execute("SELECT id, status FROM approvals"):
@@ -712,8 +773,10 @@ class AuditStore:
                     mismatches.append({"table": "actions", "id": row["id"], "table_says": row["status"], "log_says": action_status.get(row["id"])})
             known = {row["id"] for row in conn.execute("SELECT id FROM approvals")}
             known_actions = {row["id"] for row in conn.execute("SELECT id FROM actions")}
-        mismatches += [{"table": "approvals", "id": key, "table_says": None, "log_says": value} for key, value in approval_status.items() if key not in known]
-        mismatches += [{"table": "actions", "id": key, "table_says": None, "log_says": value} for key, value in action_status.items() if key not in known_actions]
+        mismatches += [{"table": "approvals", "id": key, "table_says": None, "log_says": value} for key, value in approval_status.items()
+                       if key not in known and not (value in TERMINAL_APPROVALS and approval_last[key] <= removed_before["approvals"])]
+        mismatches += [{"table": "actions", "id": key, "table_says": None, "log_says": value} for key, value in action_status.items()
+                       if key not in known_actions and not (value in TERMINAL_ACTIONS and action_last[key] <= removed_before["actions"])]
         return {"ok": not mismatches, "mismatches": mismatches[:20]}
 
 

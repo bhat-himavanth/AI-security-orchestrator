@@ -54,7 +54,9 @@ from app.privacy import (
     redact_text,
     scan_zone,
 )
+from app.privacy import message_reference
 from app.privacy import reset_stats as privacy_reset_stats
+from app.retention import router as retention_router, start_scheduler as start_retention_schedule
 from app.runner import run_modules
 from app.schemas import MAX_PAYLOAD_CHARS, MAX_PAYLOAD_DEPTH, Evidence, ModuleResult, SecurityEvent
 from app.security_eval import SUITES as SECURITY_SUITES
@@ -65,8 +67,16 @@ from app.sandbox import DetonateRequest, SandboxError, analyze_url, sandbox_fact
 from app.signals import SIGNALS
 from app.textclf import TextError, status as text_status
 
-app = FastAPI(title="AI Security Orchestrator API", version="0.21.0")
+app = FastAPI(title="AI Security Orchestrator API", version="0.22.0")
 app.include_router(dashboard_router)
+app.include_router(retention_router)
+
+
+@app.on_event("startup")
+def start_retention() -> None:
+    """Key rotation and clean-up run on a schedule only when RETENTION_AUTORUN is true (the compose override sets it)."""
+    start_retention_schedule()
+
 install_log_redaction()
 
 
@@ -370,7 +380,7 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
     if answer["verdict_source"] == "mail":
         answer["verdict_event"] = None  # the message was raised by what surrounds the links, not by one link
     answer["audit"] = get_store().record_mail({
-        "message_ref": answer["message_ref"], "verdict": answer["verdict"], "link_verdict": answer["link_verdict"],
+        "message_ref": message_reference(answer["message_ref"]), "verdict": answer["verdict"], "link_verdict": answer["link_verdict"],
         "source": answer["verdict_source"], "signals": answer["mail"]["signals"], "rules": answer["mail"]["rules"],
         "links_found": answer["links_found"], "links_analyzed": answer["links_analyzed"]})
     return answer
@@ -379,7 +389,7 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
 @app.post("/ingest/outcome", dependencies=[Depends(require_audit_token)])
 def ingest_outcome(outcome: MailboxOutcome):
     """The mailbox poller reports a move or a flag, so that the hash-chained log shows what was done to the mail."""
-    return get_store().record_mailbox_action(outcome.message_ref, outcome.verdict, outcome.action, outcome.done)
+    return get_store().record_mailbox_action(message_reference(outcome.message_ref), outcome.verdict, outcome.action, outcome.done)
 
 
 @app.get("/audit/status")

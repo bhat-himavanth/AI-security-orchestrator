@@ -23,6 +23,8 @@ services:
     environment:
       - SANDBOX_ENABLED=${SANDBOX_ENABLED:-false}
       - SANDBOX_URL=http://sandbox:8090
+      # Phase 22: rotate the privacy key and remove expired rows on a schedule (see backend/app/data/retention.json)
+      - RETENTION_AUTORUN=${RETENTION_AUTORUN:-true}
     networks:
       - default
       - sandbox_net

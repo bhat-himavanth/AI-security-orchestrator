@@ -257,7 +257,7 @@ def main() -> int:
     check("At most the configured number of features is explained", len(answer["learned"]["top_features"]) <= CONFIG["top_contributions"])
     check("Without a model name and without a default it is refused", refused(aggregator.score_event, event, None) is not None)
     import app.main as main
-    check("The route is part of the API", any(route.path == "/analyze/learned" for route in main.app.routes))
+    check("The route is part of the API", any(getattr(route, "path", None) == "/analyze/learned" for route in main.app.routes))
     served = main.analyze_learned(event, "t16.logistic")
     check("The API function returns the same kind of answer", served["learned"]["action"] == answer["learned"]["action"])
     try:

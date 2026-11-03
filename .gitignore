@@ -37,7 +37,7 @@ docker-compose.override.yml
 
 # Downloaded intelligence data
 backend/app/data/feeds/
-backend/app/data/privacy.key
+backend/app/data/privacy.key*
 backend/app/data/exports/
 backend/app/data/audit/
 backend/app/data/eval/datasets/

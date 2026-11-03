@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from app import ingest, mailsignals
 from app.ingest_test import FakeImap
 from app.mailsignals import Facts, MailboxOutcome
+from app.privacy import message_reference
 
 passed = failed = 0
 RULES = mailsignals.load_rules()
@@ -222,7 +223,8 @@ def main() -> int:
     done = service.ingest_outcome(MailboxOutcome(message_ref=answers["phish_login"]["message_ref"], verdict="QUARANTINE", action="move", done=True))
     logged = audit.get_store().entries(kind="mailbox_action", limit=10)
     check("A reported move is written to the audit log", len(logged) == 1 and logged[0]["payload"] == {"verdict": "QUARANTINE", "action": "move", "done": True} and done["seq"] == logged[0]["seq"])
-    check("The entry is filed under the message", logged[0]["subject"] == answers["phish_login"]["message_ref"])
+    check("The entry is filed under the keyed form of the message reference, not under the plain hash",
+          logged[0]["subject"] == message_reference(answers["phish_login"]["message_ref"]) != answers["phish_login"]["message_ref"])
     check("The chain still verifies", audit.get_store().verify()["ok"] is True)
     for bad in ({"message_ref": "short", "verdict": "ALLOW", "action": "move", "done": True}, {"message_ref": "a" * 16, "verdict": "NOPE", "action": "move", "done": True},
                 {"message_ref": "a" * 16, "verdict": "ALLOW", "action": "delete", "done": True}):

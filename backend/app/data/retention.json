@@ -1,0 +1,7 @@
+{
+  "version": "1.0",
+  "note": "How long references stay meaningful and how long the working tables are kept. The audit log itself is never shortened: it is append-only and hash-chained. What expires is the secret key that lets anyone check a reference, and the table rows that point at those references. Day counts are design choices, not tuned on data.",
+  "key": {"rotate_days": 30, "destroy_after_days": 7},
+  "tables": {"approvals_days": 30, "actions_days": 30, "feedback_days": 90, "records_days": 90, "verdicts_days": 60},
+  "schedule": {"run_every_minutes": 60, "first_run_after_seconds": 60}
+}

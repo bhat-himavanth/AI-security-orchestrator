@@ -184,6 +184,9 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
         check("recent entries hold only seq, ts, kind, subject, hash", all(set(e) == {"seq", "ts", "kind", "subject", "hash"} for e in recent) and recent[0]["seq"] > recent[-1]["seq"])
         check("layers are all present", set(data["layers"]) >= {"ai", "text", "sandbox", "intel", "policy", "adaptive", "privacy"})
         check("privacy block does not carry key material", "secret" not in json.dumps(data["layers"]["privacy"]).lower() and "key_id" in json.dumps(data["layers"]["privacy"]))
+        retention = data["layers"].get("retention", {})
+        check("layers carry the retention state: current key, limits, schedule", retention.get("current", {}).get("key_id") == data["layers"]["privacy"]["key"]["key_id"] and retention.get("rotate_days") == 30 and "scheduler" in retention)
+        check("the retention state carries no key material", not re.search(r"[0-9a-f]{64}", json.dumps(retention)))
         check("privacy counters show the exports made and blocked", data["layers"]["privacy"]["stats"]["exports"] >= 8 and data["layers"]["privacy"]["stats"]["blocked"] == 0, str(data["layers"]["privacy"].get("stats")))
         check("days and scan are limited", api.get("/dashboard/api/overview", params={"days": 100000}).json()["days"] == 365)
 

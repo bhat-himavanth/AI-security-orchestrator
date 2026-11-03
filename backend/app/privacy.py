@@ -23,7 +23,7 @@ import re
 import sys
 import threading
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -123,7 +123,83 @@ def make_key(key: bytes, source: str) -> KeyInfo:
 
 
 _key_lock = threading.Lock()
-_key_cache: dict[str, KeyInfo] = {}
+_key_cache: dict[str, Any] = {}
+
+STAMP = "%Y-%m-%dT%H:%M:%SZ"
+HEX_KEY = re.compile(r"[0-9a-f]{64}")
+KEY_ID_RE = re.compile(r"[0-9a-f]{8}")
+STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+KEYRING_VERSION = 1
+
+
+@dataclass
+class Keyring:
+    """The keys of one installation: the current one, the retired ones still held (so recent records can be found)
+    and a note for each destroyed one (its id and dates, never the key)."""
+    current: dict                                   # {"key": 64 hex, "created": stamp}
+    retired: list = field(default_factory=list)     # {"key", "created", "retired"}
+    destroyed: list = field(default_factory=list)   # {"id", "created", "retired", "destroyed"}
+    legacy: bool = False                            # the file held one bare key (the format before Phase 22)
+
+    def as_json(self) -> dict:
+        return {"version": KEYRING_VERSION, "current": self.current, "retired": self.retired, "destroyed": self.destroyed}
+
+
+def _check_item(item: Any, fields: dict) -> dict:
+    if not isinstance(item, dict) or set(item) != set(fields):
+        raise ValueError("unexpected fields")
+    for name, pattern in fields.items():
+        if not isinstance(item[name], str) or not pattern.fullmatch(item[name]):
+            raise ValueError(f"bad {name}")
+    return dict(item)
+
+
+def parse_keyring(data: Any) -> Keyring:
+    if not isinstance(data, dict) or data.get("version") != KEYRING_VERSION:
+        raise ValueError("not a key ring")
+    retired, destroyed = data.get("retired", []), data.get("destroyed", [])
+    if not isinstance(retired, list) or not isinstance(destroyed, list):
+        raise ValueError("not a key ring")
+    return Keyring(
+        current=_check_item(data.get("current"), {"key": HEX_KEY, "created": STAMP_RE}),
+        retired=[_check_item(item, {"key": HEX_KEY, "created": STAMP_RE, "retired": STAMP_RE}) for item in retired],
+        destroyed=[_check_item(item, {"id": KEY_ID_RE, "created": STAMP_RE, "retired": STAMP_RE, "destroyed": STAMP_RE}) for item in destroyed])
+
+
+def read_keyring(path: Path) -> Keyring:
+    """Read the key file: a key ring, or a single bare key from before Phase 22. Anything else is an error, never a new key."""
+    text = path.read_text(encoding="utf-8").strip()
+    if HEX_KEY.fullmatch(text):
+        modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime(STAMP)
+        return Keyring(current={"key": text, "created": modified}, legacy=True)
+    try:
+        return parse_keyring(json.loads(text))
+    except ValueError:  # a JSON error is a ValueError too
+        raise ValueError(f"{path.name} is not a valid key (expected 64 hex characters). Fix or delete it.") from None
+
+
+def _overwrite(path: Path) -> None:
+    size = path.stat().st_size
+    with open(path, "r+b") as handle:
+        handle.write(b"\x00" * size)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def write_keyring(path: Path, ring: Keyring, scrub: bool = False) -> None:
+    """Replace the key file in one step, so a crash leaves the old file or the new one, never half of each.
+    With scrub the old file is overwritten with zeros first. That is best effort: a copy somewhere else
+    (a backup, a disk snapshot, an environment variable) is out of reach of this function."""
+    temp = path.with_name(path.name + ".tmp")
+    descriptor = os.open(temp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(ring.as_json(), indent=2) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.chmod(temp, 0o600)
+    if scrub and path.exists():
+        _overwrite(path)
+    os.replace(temp, path)
 
 
 def reset_key_cache() -> None:
@@ -135,14 +211,28 @@ def _key_path() -> Path:
     return Path(os.getenv("PRIVACY_KEY_FILE") or DATA_DIR / KEY_FILE_NAME)
 
 
+def key_path() -> Path:
+    return _key_path()
+
+
+def _stamp_of(path: Path):
+    try:
+        info = path.stat()
+        return (info.st_mtime_ns, info.st_size)
+    except OSError:
+        return None
+
+
 def get_key(config: dict | None = None) -> KeyInfo:
-    """The pseudonymisation key: PRIVACY_KEY if set, else a key file (created once), else a throwaway key.
+    """The pseudonymisation key: PRIVACY_KEY if set, else the current key of the key file (created once), else a throwaway key.
 
     A broken key is an error, never a silent new key: a silent change would break every earlier link.
+    A key file changed by another process (a rotation from the command line) is read again, so no process keeps hashing with a retired key.
     """
     with _key_lock:
-        if "key" in _key_cache:
-            return _key_cache["key"]
+        cached = _key_cache.get("key")
+        if cached is not None and (cached.source != "file" or _stamp_of(_key_path()) == _key_cache.get("stamp")):
+            return cached
         minimum = (config or load_config())["key"]["min_env_length"]
         env_value = os.getenv("PRIVACY_KEY")
         if env_value:
@@ -152,23 +242,37 @@ def get_key(config: dict | None = None) -> KeyInfo:
         else:
             info = _file_key(_key_path())
         _key_cache["key"] = info
+        _key_cache["stamp"] = _stamp_of(_key_path()) if info.source == "file" else None
         return info
+
+
+def get_keys(config: dict | None = None) -> list[KeyInfo]:
+    """The current key first, then the retired keys that have not been destroyed. A lookup tries each of them."""
+    current = get_key(config)
+    if current.source != "file":
+        return [current]
+    return [current] + [make_key(bytes.fromhex(item["key"]), "file") for item in read_keyring(_key_path()).retired]
 
 
 def _file_key(path: Path) -> KeyInfo:
     try:
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
-        text = path.read_text(encoding="utf-8").strip()
-        if not re.fullmatch(r"[0-9a-f]{64}", text):
-            raise ValueError(f"{path.name} is not a valid key (expected 64 hex characters). Fix or delete it.")
-        return make_key(bytes.fromhex(text), "file")
+        return make_key(bytes.fromhex(read_keyring(path).current["key"]), "file")
     except OSError:
         return make_key(os.urandom(32), "ephemeral")  # read-only disk: works, but links are lost at restart
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         secret = os.urandom(32)
         handle.write(secret.hex() + "\n")
     return make_key(secret, "file")
+
+
+def message_reference(plain_ref: str, info: KeyInfo | None = None) -> str:
+    """The stored form of a mail message reference: 16 hex characters of a keyed hash.
+    The plain reference is an unkeyed hash of the Message-ID. It is passed on to the caller but never stored, because
+    anyone can check a guess against an unkeyed hash, and it would never expire."""
+    info = info or get_key()
+    return hmac.new(info.key, f"message\x1f{plain_ref}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 
 def pseudonym(kind: str, value: str, info: KeyInfo, config: dict | None = None) -> str:

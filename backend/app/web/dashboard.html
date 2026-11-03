@@ -492,7 +492,25 @@ function drawSystem(o) {
       sb.budget ? gauge(sb.budget.used, sb.budget.per_hour, "Hourly budget") : null),
     card("Threat feeds", intel.enabled ? "Layer 1 lookups" : "Switched off (INTEL_ENABLED=false)", feeds.length ? kv(feeds.map(([name, info]) => [name, typeof info === "object" ? Object.entries(info).filter(p => typeof p[1] !== "object").map(p => `${p[0]}: ${p[1]}`).join(", ") : String(info)])) : h("div", { class: "empty" }, "No feed data loaded.")),
     card("Privacy", "What leaves the system is pseudonymous", kv([["Profile", pr.profile], ["Pseudonyms", pr.hash ? `${pr.hash.algorithm}, ${pr.hash.length_hex} hex` : "-"], ["Key id", pr.key ? pr.key.key_id : "-"], ["Time granularity", pr.time_granularity]]),
-      pr.stats ? kv([["Exports made (since start)", fmt(pr.stats.exports)], ["Exports blocked by the leak scan", fmt(pr.stats.blocked)], ["Scans run", fmt(pr.stats.scans)], ["Findings in those scans", fmt(pr.stats.scan_findings)]]) : null)));
+      pr.stats ? kv([["Exports made (since start)", fmt(pr.stats.exports)], ["Exports blocked by the leak scan", fmt(pr.stats.blocked)], ["Scans run", fmt(pr.stats.scans)], ["Findings in those scans", fmt(pr.stats.scan_findings)]]) : null),
+    retentionCard(L.retention || {})));
+}
+
+function retentionCard(rt) {
+  if (!rt.current) return card("Retention", "How long references stay meaningful", h("div", { class: "empty" }, "No retention state available."));
+  const run = rt.scheduler || {}, cur = rt.current, old = rt.retired || [];
+  const rows = [
+    ["Schedule", dot(run.running ? "ok" : "warn", run.running ? `running, every ${run.every_minutes} min` : "not running (RETENTION_AUTORUN is not true)")],
+    ["Current key", cur.created ? `${cur.key_id}, ${cur.age_days} days old` : cur.key_id],
+    ["Next rotation", !rt.rotation_possible ? "not possible (the key comes from PRIVACY_KEY)" : `${when(cur.rotates_on)} (in ${cur.days_left} days)`],
+    ["Retired, waiting to be destroyed", old.length ? old.map(k => `${k.key_id}: destroyed in ${Math.max(0, k.days_left)} days`).join("; ") : "none"],
+    ["Keys destroyed so far", fmt((rt.destroyed || []).length)],
+    ["Key file on a mounted folder", rt.key_file_on_mounted_folder === null || rt.key_file_on_mounted_folder === undefined ? "unknown" : dot(rt.key_file_on_mounted_folder ? "ok" : "warn", rt.key_file_on_mounted_folder ? "yes (survives a rebuild)" : "no: a rebuild would bring back the key in the image")],
+    ["A reference can be confirmed for", `${rt.confirmable_days_at_most} days at most`],
+    ["Last rotation", rt.last_rotation ? when(rt.last_rotation.ts) : "never"],
+    ["Last clean-up", rt.last_prune ? when(rt.last_prune.ts) : "nothing was old enough yet"],
+    ["Working tables kept (days)", Object.entries(rt.tables_days || {}).map(([name, days]) => `${name} ${days}`).join(", ")]];
+  return card("Retention", "Keys are replaced on a schedule and old keys are destroyed", kv(rows));
 }
 
 // ---------- audit ----------

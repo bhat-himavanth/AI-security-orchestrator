@@ -24,7 +24,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
-from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, sandbox, textclf
+from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, retention, sandbox, textclf
 from app.audit import MAX_LIMIT, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
 from app.intel.paths import intel_enabled
@@ -275,6 +275,7 @@ def layers() -> dict:
         "adaptive": safely(adaptive.stats_report, {}),
         "privacy": safely(lambda: {key: value for key, value in privacy.privacy_summary().items() if key in ("profile", "hash", "key", "time_granularity", "stats")}, {}),
         "policy_modes": safely(lambda: policy.policy_summary().get("modes"), None),
+        "retention": safely(retention.status, {}),
     }
 
 

@@ -1,0 +1,4 @@
+# Phase 22: the privacy key, the audit log and the exports belong on a mounted folder, never inside an image layer
+app/data/privacy.key*
+app/data/audit/
+app/data/exports/
