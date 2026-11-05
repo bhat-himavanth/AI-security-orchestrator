@@ -13,6 +13,11 @@ page's memory only.
 
 What is shown is what the audit log already holds, which is pseudonymous: no address, text or link of a message.
 
+Phase 23 adds the analyst view: the same data cut down to what a person on duty needs, one screen. A trust strip (is the log intact, are the
+feeds fresh, is the AI reachable, has the circuit breaker tripped), the queue of items waiting for a decision with the evidence for each
+(how risky, which signals, whom it imitates, which ATT&CK technique), what the system did on its own, and an event lookup. Every other view
+stays; the analyst view is read from the same log and adds nothing to it.
+
 Phase 21b adds the rest of what the system holds: the pending items by age and kind, how people decided and how fast, analyst feedback,
 mailbox actions, ATT&CK tactics, activity by hour, the mail rules that fired, and the active policy, routing and mail rules (read-only).
 """
@@ -28,6 +33,7 @@ from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, re
 from app.audit import MAX_LIMIT, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
 from app.intel.paths import intel_enabled
+from app.schemas import SEVERITY_RANK
 from app.security_modules.utils import load_data
 
 router = APIRouter()
@@ -279,6 +285,106 @@ def layers() -> dict:
     }
 
 
+QUEUE_SHOWN = 25        # items of the waiting queue that get their evidence read from the log
+ACTIONS_SHOWN = 5
+SIGNALS_SHOWN = 4
+SEVERITY = {severity.value: rank for severity, rank in SEVERITY_RANK.items()}
+
+
+def evidence_of(entry: dict | None, found: dict | None = None) -> dict | None:
+    """What a person needs to decide one item, read from the stored record of the event that raised it.
+
+    Only what the export already holds, which is pseudonymous: the risk, the signals that raised it (strongest first), the signals that
+    argue against it, the brand and the way it is imitated, the age class and ending of the domain, and the ATT&CK techniques. None when the
+    record is no longer in the log."""
+    if not entry:
+        return None
+    export = entry["payload"].get("export") or {}
+    signals = export.get("signals", [])
+    risky = sorted((item for item in signals if item.get("direction") == "risk"),
+                   key=lambda item: (-SEVERITY.get(item.get("severity"), 0), -(item.get("confidence") or 0), item.get("signal", "")))
+    target = export.get("target") or {}
+    try:  # one damaged record must not take the whole queue down
+        tagged = attack.tag_entry(entry, found)
+    except (KeyError, TypeError, ValueError):
+        tagged = None
+    techniques = [{"id": tag["technique"], "name": tag["name"], "status": tag["status"]} for tag in (tagged[0]["tags"] if tagged else [])]
+    return {
+        "risk": export.get("combined_risk"),
+        "uncertainty": export.get("data_uncertainty"),
+        "recommended": export.get("recommended_action"),
+        "decided_by": export.get("decided_by"),
+        "route": export.get("route"),
+        "signals": [{"signal": item["signal"], "severity": item.get("severity")} for item in risky[:SIGNALS_SHOWN]],
+        "more_signals": max(0, len(risky) - SIGNALS_SHOWN),
+        "against": [item["signal"] for item in signals if item.get("direction") == "benign"][:2],
+        "correlations": list(export.get("correlations", []))[:3],
+        "brand": target.get("brand"), "technique": target.get("technique"), "suffix": target.get("suffix"),
+        "age": target.get("age_bucket"), "userinfo": bool(target.get("has_userinfo")),
+        "attack": techniques[:3],
+    }
+
+
+def queue_view(store, pending: list[dict]) -> list[dict]:
+    """The waiting items, the ones that will expire first on top, each with its evidence."""
+    found = attack.catalog()
+    ordered = sorted(pending, key=lambda item: (item["hours_left"] is None, item["hours_left"] if item["hours_left"] is not None else 0, item["created_ts"]))
+    rows = []
+    for number, item in enumerate(ordered):
+        entry = None
+        if number < QUEUE_SHOWN:
+            found_entries = store.entries("decision", item["record_ref"], 0, 1)
+            entry = found_entries[0] if found_entries else None
+        rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": number < QUEUE_SHOWN})
+    return rows
+
+
+def trust_strip(verify: dict, status: dict, lay: dict) -> dict:
+    """The few facts that say whether the system can be relied on right now."""
+    feeds = (lay.get("intel") or {}).get("feeds") or {}
+    ages = [item["age_hours"] for item in feeds.values() if item.get("age_hours") is not None]
+    stats = lay.get("policy") or {}
+    in_window, limit = stats.get("breaker_in_window"), stats.get("breaker_limit")
+    ai_state = lay.get("ai") or {}
+    key = ((lay.get("retention") or {}).get("current")) or {}
+    feeds_late = sorted(name for name, item in feeds.items() if item.get("stale"))
+    tripped = in_window is not None and limit is not None and in_window >= limit
+    problems = []
+    if not verify.get("ok"):
+        problems.append("The audit log does not verify" + (f" (first break at entry {verify['first_break'].get('seq')})" if isinstance(verify.get("first_break"), dict) else ""))
+    if (lay.get("intel") or {}).get("enabled") and feeds_late:
+        problems.append("Threat feeds are stale: " + ", ".join(feeds_late))
+    if ai_state.get("reachable") is False:
+        problems.append("The local AI is not reachable")
+    elif ai_state.get("reachable") and ai_state.get("model_present") is False:
+        problems.append("The local AI is running but its model is not installed")
+    if tripped:
+        problems.append("The circuit breaker is full: further automatic quarantines wait for approval")
+    return {
+        "problems": problems,
+        "audit": {"ok": bool(verify.get("ok")), "entries": status.get("entries"), "first_break": verify.get("first_break")},
+        "feeds": {"enabled": bool((lay.get("intel") or {}).get("enabled")), "total": len(feeds), "stale": feeds_late,
+                  "oldest_hours": max(ages) if ages else None},
+        "ai": {"model": ai_state.get("model"), "reachable": ai_state.get("reachable"), "model_present": ai_state.get("model_present")},
+        "breaker": {"in_window": in_window, "limit": limit, "tripped": tripped},
+        "sandbox": {"enabled": bool((lay.get("sandbox") or {}).get("enabled"))},
+        "key": {"days_left": key.get("days_left")},
+    }
+
+
+def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, status: dict, lay: dict) -> dict:
+    """One screen for the person on duty, built from what the overview already holds plus the record behind each waiting item."""
+    queue = queue_view(store, approvals["pending"])[:QUEUE_SHOWN]  # the most urgent ones, each with its evidence; the page says how many more wait
+    return {
+        "trust": trust_strip(verify, status, lay),
+        "queue": queue,
+        "queue_total": approvals["by_status"].get("pending", len(queue)),
+        "ttl_hours": approvals["ttl_hours"],
+        "automatic": [item for item in actions if item.get("source") == "automatic"][:ACTIONS_SHOWN],
+        "by_hand": [item for item in actions if item.get("source") != "automatic"][:ACTIONS_SHOWN],
+    }
+
+
 def overview(days: int = 30, scan: int = DEFAULT_SCAN) -> dict:
     store = get_store()
     status = store.status()
@@ -287,22 +393,24 @@ def overview(days: int = 30, scan: int = DEFAULT_SCAN) -> dict:
     feedback = recent("feedback", store, 500)
     mailbox = recent("mailbox_action", store, 500)
     actions = store.list_actions(None, 100)
+    verify, lay, approvals = store.verify(), layers(), approvals_summary(store, days)
     kinds = status["by_kind"]
     newest = [entry["ts"] for entry in (decisions[-1:] + mail[-1:])]
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "days": days,
-        "audit": {"status": status, "verify": store.verify()},
+        "audit": {"status": status, "verify": verify},
         "decisions": decisions_summary(decisions, days),
         "mail": mail_summary(mail, days),
-        "approvals": approvals_summary(store, days),
+        "approvals": approvals,
+        "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay), {}),
         "funnel": [{"step": label, "n": kinds.get(kind, 0)} for label, kind in (("proposed", "approval_requested"), ("joined an open item", "approval_merged"), ("decided by a person", "approval_decided"), ("action executed", "action_executed"), ("action released", "action_released"))],
         "feedback": safely(lambda: feedback_summary(feedback, days), {}),
         "mailbox": safely(lambda: mailbox_summary(mailbox, days), {}),
         "attack": safely(lambda: attack_summary(decisions + mail), {}),
         "activity": {"by_hour": hourly(decisions + mail), "last_decision": decisions[-1]["ts"] if decisions else None, "last_message": mail[-1]["ts"] if mail else None, "newest": max(newest) if newest else None},
         "actions": {"by_status": count_by(actions, lambda a: a["status"]), "by_action": count_by(actions, lambda a: a["action"]), "by_source": count_by(actions, lambda a: a["source"]), "recent": actions[:30]},
-        "layers": layers(),
+        "layers": lay,
         "settings": safely(settings_view, {}),
         "recent_entries": [{key: entry[key] for key in ("seq", "ts", "kind", "subject", "hash")} for entry in store.entries(None, None, max(0, status["head"]["seq"] - 25), 25)][::-1],
     }

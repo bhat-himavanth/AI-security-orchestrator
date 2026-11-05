@@ -22,6 +22,7 @@
     --ALLOW: #46c08a; --ALERT: #e5b53b; --REVIEW: #f09a4a; --QUARANTINE: #ee6a63; --BLOCK: #b86fcf; --OTHER: #8792a2;
   }
 }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
@@ -94,6 +95,11 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
 #toast { position: fixed; right: 16px; bottom: 16px; background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 480px; z-index: 10; }
 #toast.show { opacity: 1; }
 .note { border-left: 3px solid var(--ALERT); background: var(--bg); padding: 6px 10px; margin: 6px 0; font-size: 12px; border-radius: 0 6px 6px 0; }
+a.button { font: inherit; color: inherit; text-decoration: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); }
+.statusline { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); margin-bottom: 6px; }
+.statusline.ok { border-color: var(--ok); color: var(--ok); }
+.statusline.bad { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 18px 4px; }
 .stack { display: flex; align-items: flex-end; gap: 2px; height: 150px; }
 .stack .col { flex: 1; display: flex; flex-direction: column-reverse; min-width: 3px; }
@@ -110,19 +116,21 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
 </head>
 <body>
 <header>
-  <h1>AI Security Orchestrator</h1>
+  <h1 id="title">AI Security Orchestrator</h1>
   <span class="muted" id="updated">not loaded</span>
   <span class="grow"></span>
   <label><input type="checkbox" id="auto" checked> refresh every 30 s</label>
   <label>Analyst id <input id="analyst" size="12" placeholder="e.g. himavanth" autocomplete="off" title="lower-case letters, digits, dot, dash, underscore"></label>
   <label>Audit token <input id="token" type="password" size="14" placeholder="for approve / release" autocomplete="off"></label>
+  <a id="modelink" class="button" href="?view=full">Full dashboard</a>
   <button id="refresh">Refresh</button>
-  <button id="exportjson" title="Save what the page holds as a JSON file">Export JSON</button>
-  <button id="print" title="Print every view">Print</button>
+  <button id="exportjson" class="fullonly" title="Save what the page holds as a JSON file">Export JSON</button>
+  <button id="print" class="fullonly" title="Print every view">Print</button>
   <button id="theme" title="Switch light and dark">Theme</button>
 </header>
 <nav id="tabs" role="tablist"></nav>
 <main>
+  <section class="tab" id="tab-analyst"></section>
   <section class="tab" id="tab-overview"></section>
   <section class="tab" id="tab-approvals"></section>
   <section class="tab" id="tab-actions"></section>
@@ -138,8 +146,10 @@ code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 
 "use strict";
 // Everything shown is put on the page with textContent, never as HTML, so no value from the API can run as script.
 const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
-const state = { overview: null, evaluation: null, tab: "overview", days: 30, run: null, point: null, timer: null };
-const TABS = [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
+// Two screens in one page. /dashboard is the analyst console (one view, no tabs); /dashboard?view=full has the nine views for understanding and demonstration.
+const FULL = new URLSearchParams(location.search).get("view") === "full";
+const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), days: 30, run: null, point: null, timer: null };
+const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
 
 function h(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -288,6 +298,12 @@ function when2(ts) { return ts ? when(ts) : "never"; }
 // ---------- tabs ----------
 function drawTabs() {
   const nav = clear(document.getElementById("tabs"));
+  nav.hidden = !FULL;
+  if (!FULL) {
+    const waiting = state.overview ? (state.overview.approvals.by_status.pending || 0) : 0;
+    document.title = (waiting ? `(${waiting}) ` : "") + "Analyst console";
+    return;
+  }
   for (const [id, label] of TABS) {
     const pending = id === "approvals" && state.overview ? (state.overview.approvals.by_status.pending || 0) : 0;
     nav.append(h("button", { role: "tab", "aria-selected": String(state.tab === id), onclick: () => { state.tab = id; location.hash = id; show(); } }, label + (pending ? ` (${pending})` : "")));
@@ -301,7 +317,8 @@ function show() {
 function render() {
   const o = state.overview;
   try {
-    if (state.tab === "overview" && o) drawOverview(o);
+    if (state.tab === "analyst" && o) drawAnalyst(o);
+    else if (state.tab === "overview" && o) drawOverview(o);
     else if (state.tab === "approvals" && o) drawApprovals(o);
     else if (state.tab === "actions" && o) drawActions(o);
     else if (state.tab === "mail" && o) drawMail(o);
@@ -314,6 +331,72 @@ function render() {
     console.error(error);
     clear(document.getElementById("tab-" + state.tab)).append(h("div", { class: "note" }, "This view could not be drawn: " + error.message));
   }
+}
+
+// ---------- analyst ----------
+const SIGNALS_UP_FRONT = 3, RECENT_SHOWN = 5;
+const AGE_TEXT = { lt_7d: "under 7 days old", lt_30d: "7 to 30 days old", lt_365d: "30 days to a year old", gte_365d: "over a year old", unknown: "age unknown" };
+const words = slug => slug ? String(slug).replace(/_/g, " ") : "";
+const twoDigits = v => (v === null || v === undefined || isNaN(Number(v))) ? "-" : Number(v).toFixed(2);
+function remembered(key) {
+  return { open: state.open.has(key) ? true : null, ontoggle: event => { if (event.target.open) state.open.add(key); else state.open.delete(key); } };
+}
+function whyCell(item) {
+  const e = item.evidence;
+  if (!e) return h("span", { class: "muted" }, item.evidence_read ? "The record behind this item is no longer in the log." : "Evidence is read for the items that expire first.");
+  const about = [e.brand ? `imitates ${e.brand}` + (e.technique ? ` (${words(e.technique)})` : "") : null, e.age && e.age !== "unknown" ? `domain ${AGE_TEXT[e.age] || e.age}` : null, e.suffix ? `ending .${e.suffix}` : null, e.userinfo ? "a user name sits before the host" : null].filter(Boolean);
+  const first = e.signals.slice(0, SIGNALS_UP_FRONT), rest = e.signals.slice(SIGNALS_UP_FRONT), unseen = rest.length + e.more_signals;
+  const extra = [
+    h("div", { class: "muted" }, `uncertainty ${twoDigits(e.uncertainty)}, decided by ${words(e.decided_by)}`),
+    rest.length ? h("div", {}, rest.map(sg => h("span", { class: "chip risk", title: "severity " + sg.severity }, sg.signal))) : null,
+    e.more_signals ? h("div", { class: "muted" }, `${e.more_signals} more risk signals not listed`) : null,
+    e.against.length ? h("div", {}, h("span", { class: "muted" }, "argue against: "), e.against.map(name => h("span", { class: "chip benign" }, name))) : null,
+    e.correlations.length ? h("div", { class: "muted" }, "together: " + e.correlations.map(words).join(", ")) : null,
+    e.attack.length ? h("div", {}, e.attack.map(t => h("span", { class: "chip", title: `${t.name} (${t.status})` }, t.id))) : null].filter(Boolean);
+  return h("div", {},
+    h("div", {}, h("b", {}, "Risk " + twoDigits(e.risk)), about.length ? " - " + about.join(", ") : ""),
+    h("div", {}, first.map(sg => h("span", { class: "chip risk", title: "severity " + sg.severity }, sg.signal)), unseen ? h("span", { class: "muted" }, `+${unseen} more`) : null),
+    h("details", remembered("why:" + item.id), h("summary", {}, "details"), extra));
+}
+function trustTiles(t) {
+  const feeds = t.feeds, late = feeds.enabled && feeds.stale.length > 0;
+  return h("div", { class: "tiles" },
+    tile(t.audit.ok ? "Intact" : "BROKEN", `audit log, ${fmt(t.audit.entries)} entries`, t.audit.ok ? "" : "attention"),
+    tile(!feeds.enabled ? "Off" : late ? "Stale" : "Fresh", !feeds.enabled ? "threat feeds switched off" : late ? "stale: " + feeds.stale.join(", ") : "threat feeds, oldest " + (feeds.oldest_hours === null ? "-" : Math.round(feeds.oldest_hours) + " h"), late ? "attention" : ""),
+    tile(t.ai.reachable ? (t.ai.model_present ? "Ready" : "No model") : "Offline", "local AI, " + (t.ai.model || "-")),
+    tile(t.breaker.tripped ? "TRIPPED" : "Ready", t.breaker.limit === null || t.breaker.limit === undefined ? "circuit breaker" : `circuit breaker, ${t.breaker.in_window} of ${t.breaker.limit} used`, t.breaker.tripped ? "attention" : ""),
+    tile(t.sandbox.enabled ? "On" : "Off", "sandbox"));
+}
+function statusLine(t) {
+  const bad = t.problems.length > 0;
+  return h("div", {},
+    h("div", { class: "statusline " + (bad ? "bad" : "ok") },
+      bad ? t.problems.map(text => h("div", {}, "! " + text)) : "All checks normal"),
+    h("details", remembered("checks"), h("summary", {}, "the checks"), trustTiles(t)));
+}
+function drawAnalyst(o) {
+  const kept = (document.getElementById("note-analyst") || {}).value || "";
+  const root = clear(document.getElementById("tab-analyst"));
+  const a = o.analyst || {};
+  if (!a.trust) { root.append(h("div", { class: "note" }, "The analyst view could not be built. The other views still work.")); return; }
+  const queue = a.queue || [];
+  const done = [...(a.automatic || []), ...(a.by_hand || [])].sort((x, y) => (y.created_ts || "").localeCompare(x.created_ts || "")).slice(0, RECENT_SHOWN);
+  const note = h("input", { id: "note-analyst", style: { width: "min(100%, 28em)", boxSizing: "border-box" }, placeholder: "note for the next decision (optional)" });
+  note.value = kept;
+  root.append(
+    statusLine(a.trust),
+    h("div", { class: "section-title" }, `Needs a decision (${fmt(a.queue_total)})`),
+    h("div", { class: "muted" }, `Expiring first on top. With no answer in ${a.ttl_hours} h an item closes and nothing is done.`),
+    h("div", { class: "row", style: { margin: "8px 0" } }, note),
+    queue.length
+      ? table(["Time left", "Proposed", "Why", "Decide"], queue.map(item => [timeBar(item, a.ttl_hours), h("div", {}, badge(item.proposed_action), item.queue === "analyst_review" ? h("div", { class: "muted" }, "phishing or benign?") : null, item.merged_events ? h("div", { class: "muted" }, (1 + item.merged_events) + " events") : null), whyCell(item), decideButtons(item)]), [3])
+      : h("div", { class: "empty" }, "Nothing is waiting for a person."),
+    a.queue_total > queue.length ? h("div", { class: "muted" }, `Showing the ${queue.length} that expire first, of ${a.queue_total} waiting. The rest are in Approvals, in the full dashboard.`) : "",
+    h("div", { class: "section-title" }, "Recently done"),
+    done.length
+      ? table(["When", "Action", "Status", "By", "Undo"], done.map(x => [when(x.created_ts), badge(x.action), x.status, x.source, actionButtons(x)]))
+      : h("div", { class: "empty" }, "No action has been taken yet."),
+    h("div", { class: "muted", style: { marginTop: "12px" } }, "Trends, mail, layers, policy, evaluation and lookups are in the full dashboard (top right)."));
 }
 
 // ---------- overview ----------
@@ -377,6 +460,16 @@ function hoursText(p) {
 }
 
 // ---------- approvals ----------
+function decideButtons(item) {
+  return item.queue === "approval"
+    ? h("span", { class: "row" }, h("button", { class: "primary", onclick: () => decide(item, "approve") }, "Approve"), h("button", { class: "danger", onclick: () => decide(item, "reject") }, "Reject"))
+    : h("span", { class: "row" }, h("button", { class: "danger", onclick: () => decide(item, "phishing") }, "Phishing"), h("button", { onclick: () => decide(item, "benign") }, "Benign"));
+}
+function timeBar(item, ttl) {
+  const share = item.hours_left === null || item.hours_left === undefined ? 0 : Math.max(0, Math.min(1, item.hours_left / ttl));
+  return h("div", { style: { minWidth: "90px" } }, h("div", { class: "gauge " + (share < .15 ? "bad" : share < .4 ? "warn" : "") }, h("div", { style: { width: (100 * share) + "%" } })), h("span", { class: "muted" }, hoursText(item)));
+}
+const noteValue = () => ((document.getElementById(state.tab === "analyst" ? "note-analyst" : "note") || {}).value || null);
 function needsToken() {
   const token = document.getElementById("token").value.trim();
   const analyst = document.getElementById("analyst").value.trim();
@@ -387,7 +480,7 @@ function needsToken() {
 async function decide(item, decision) {
   const analyst = needsToken();
   if (!analyst) return;
-  const note = (document.getElementById("note") || {}).value || null;
+  const note = noteValue();
   try {
     const result = await post(`/approvals/${item.id}/decide`, { decision, analyst, note }, true);
     toast(`${decision}: ${result.approval.status}` + (result.action ? `, action ${result.action.action} ${result.action.status}` : ""));
@@ -397,13 +490,8 @@ async function decide(item, decision) {
 function drawApprovals(o) {
   const root = clear(document.getElementById("tab-approvals"));
   const a = o.approvals;
-  const buttons = item => item.queue === "approval"
-    ? h("span", { class: "row" }, h("button", { class: "primary", onclick: () => decide(item, "approve") }, "Approve"), h("button", { class: "danger", onclick: () => decide(item, "reject") }, "Reject"))
-    : h("span", { class: "row" }, h("button", { class: "danger", onclick: () => decide(item, "phishing") }, "Phishing"), h("button", { onclick: () => decide(item, "benign") }, "Benign"));
-  const bar = item => {
-    const share = item.hours_left === null ? 0 : Math.max(0, Math.min(1, item.hours_left / a.ttl_hours));
-    return h("div", { style: { minWidth: "90px" } }, h("div", { class: "gauge " + (share < .15 ? "bad" : share < .4 ? "warn" : "") }, h("div", { style: { width: (100 * share) + "%" } })), h("span", { class: "muted" }, hoursText(item)));
-  };
+  const buttons = decideButtons;
+  const bar = item => timeBar(item, a.ttl_hours);
   root.append(
     h("div", { class: "note" }, "Queue 'approval': a disruptive action is proposed and runs only after Approve. Queue 'analyst_review': a grey case; your answer (phishing or benign) is remembered for the domain and shown with later decisions, but it does not change them by itself. A proposal nobody answers expires after " + a.ttl_hours + " hours and never runs."),
     h("div", { class: "row", style: { margin: "10px 0" } }, h("label", {}, "Note for the next decision ", h("input", { id: "note", size: 40, placeholder: "optional, kept in the audit log" }))),
@@ -429,18 +517,21 @@ function drawApprovals(o) {
 async function release(item) {
   const analyst = needsToken();
   if (!analyst) return;
-  try { const r = await post(`/actions/${item.id}/release`, { analyst, note: (document.getElementById("note") || {}).value || null }, true); toast(`released: ${r.status}`); await load(); } catch (error) { toast(error.message); }
+  try { const r = await post(`/actions/${item.id}/release`, { analyst, note: noteValue() }, true); toast(`released: ${r.status}`); await load(); } catch (error) { toast(error.message); }
 }
 async function retry(item) {
   if (!needsToken()) return;
   try { const r = await post(`/actions/${item.id}/retry`, {}, true); toast(`retried: ${r.status}`); await load(); } catch (error) { toast(error.message); }
 }
+function actionButtons(item) {
+  return item.status === "executed" && item.reversible ? h("button", { onclick: () => release(item) }, "Release")
+    : item.status === "failed" ? h("button", { onclick: () => retry(item) }, "Retry")
+    : item.status === "executed" ? h("span", { class: "muted" }, "cannot be undone") : "";
+}
 function drawActions(o) {
   const root = clear(document.getElementById("tab-actions"));
   const acts = o.actions;
-  const buttons = item => item.status === "executed" && item.reversible ? h("button", { onclick: () => release(item) }, "Release")
-    : item.status === "failed" ? h("button", { onclick: () => retry(item) }, "Retry")
-    : item.status === "executed" ? h("span", { class: "muted" }, "cannot be undone") : "";
+  const buttons = actionButtons;
   root.append(
     h("div", { class: "note" }, "The executor is '" + o.audit.status.executor + "'. 'simulated' means the system records that it would have quarantined or blocked, without touching a mail server. A block cannot be released; everything else can."),
     h("div", { class: "grid", style: { marginTop: "10px" } },
@@ -518,8 +609,8 @@ async function anchorNow() {
   if (!needsToken()) return;
   try { const r = await post("/audit/anchor", {}, true); toast("anchor written at entry " + r.seq); await load(); } catch (error) { toast(error.message); }
 }
-async function lookupEvent() {
-  const out = clear(document.getElementById("lookupout")), id = document.getElementById("lookupid").value.trim();
+async function lookupInto(inputId, outputId) {
+  const out = clear(document.getElementById(outputId)), id = document.getElementById(inputId).value.trim();
   if (!id) { out.append(h("div", { class: "note" }, "Type an event id first.")); return; }
   try {
     const r = await post("/audit/lookup", { event_id: id });
@@ -528,6 +619,7 @@ async function lookupEvent() {
       ...r.entries.map(e => h("div", { style: { margin: "8px 0" } }, h("b", {}, `#${e.seq} ${e.kind}`), h("span", { class: "muted" }, "  " + when(e.ts) + "  hash " + short(e.hash, 10)), h("div", { class: "kv-pre" }, JSON.stringify(e.payload, null, 1)))));
   } catch (error) { out.append(h("div", { class: "note" }, error.message)); }
 }
+const lookupEvent = () => lookupInto("lookupid", "lookupout");
 function drawAudit(o) {
   const root = clear(document.getElementById("tab-audit"));
   const s = o.audit.status, v = o.audit.verify;
@@ -723,6 +815,11 @@ document.getElementById("theme").addEventListener("click", () => {
   const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   root.dataset.theme = dark ? "light" : "dark";
 });
+document.getElementById("title").textContent = FULL ? "AI Security Orchestrator: full dashboard" : "AI Security Orchestrator: analyst console";
+const modeLink = document.getElementById("modelink");
+modeLink.textContent = FULL ? "Analyst console" : "Full dashboard";
+modeLink.setAttribute("href", FULL ? location.pathname : "?view=full");
+for (const node of document.querySelectorAll(".fullonly")) node.hidden = !FULL;
 const wanted = location.hash.slice(1);
 if (TABS.some(t => t[0] === wanted)) state.tab = wanted;
 show();

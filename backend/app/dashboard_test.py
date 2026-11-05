@@ -82,6 +82,109 @@ dashboard.recent("decision", fake, 30)
 check("recent does not read the log from the start", fake.calls <= 2, f"{fake.calls} reads")
 check("recent returns everything when the log is short", len(dashboard.recent("decision", fake, 3000)) == 2500)
 
+# ---------- the analyst view: pure parts ----------
+def export_entry(ref, signals, **more):
+    target = more.pop("target", {"kind": "domain", "ref": "dm_" + "a" * 16, "suffix": "xyz", "age_bucket": "lt_7d", "has_userinfo": False, "brand": "paypal", "technique": "brand_name_in_unrelated_domain"})
+    export = {"record_ref": ref, "combined_risk": 0.91, "data_uncertainty": 0.2, "recommended_action": "QUARANTINE", "decided_by": "baseline_rules", "route": "mode_baseline_only",
+              "signals": signals, "correlations": more.pop("correlations", []), "target": target, **more}
+    return {"seq": 1, "ts": "2026-01-01T00:00:00Z", "kind": "decision", "subject": ref, "hash": "h", "payload": {"export": export}}
+
+
+sig = lambda name, direction, severity, confidence=0.9: {"signal": name, "direction": direction, "severity": severity, "confidence": confidence}
+check("no record gives no evidence", dashboard.evidence_of(None) is None)
+risky = [sig("domain.age_recent", "risk", "HIGH", 0.8), sig("url.credential_words", "risk", "MEDIUM"), sig("brand.impersonation", "risk", "HIGH", 0.95), sig("domain.suspicious_tld", "risk", "MEDIUM", 0.4),
+         sig("url.many_hyphens", "risk", "LOW"), sig("rep.known_safe", "benign", "LOW"), sig("rep.popular", "benign", "LOW"), sig("rep.unknown", "benign", "LOW"), sig("rep.gap", "gap", "LOW"), sig("tld.neutral", "neutral", "INFO")]
+ev = dashboard.evidence_of(export_entry("ev_1", risky, correlations=["a", "b", "c", "d"]))
+check("evidence lists the strongest risk signals first: severity, then confidence", [x["signal"] for x in ev["signals"]] == ["brand.impersonation", "domain.age_recent", "url.credential_words", "domain.suspicious_tld"], str(ev["signals"]))
+check("evidence shows how many risk signals were left out", ev["more_signals"] == 1 and len(ev["signals"]) == dashboard.SIGNALS_SHOWN)
+check("evidence names at most two signals that argue against, and none of the gaps", ev["against"] == ["rep.known_safe", "rep.popular"])
+check("evidence caps the correlations at three", ev["correlations"] == ["a", "b", "c"])
+check("evidence carries the brand, technique, ending and age class", (ev["brand"], ev["technique"], ev["suffix"], ev["age"], ev["userinfo"]) == ("paypal", "brand_name_in_unrelated_domain", "xyz", "lt_7d", False))
+check("evidence carries the risk numbers and who decided", (ev["risk"], ev["uncertainty"], ev["recommended"], ev["decided_by"], ev["route"]) == (0.91, 0.2, "QUARANTINE", "baseline_rules", "mode_baseline_only"))
+check("evidence carries at most three ATT&CK techniques", 1 <= len(ev["attack"]) <= 3 and all(set(t) == {"id", "name", "status"} for t in ev["attack"]), str(ev["attack"]))
+pair = [sig("brand.impersonation", "risk", "HIGH"), sig("domain.age_recent", "risk", "HIGH")]
+expected = dashboard.attack.tag(["brand.impersonation", "domain.age_recent"], [], severities={"brand.impersonation": "HIGH", "domain.age_recent": "HIGH"})["tags"][:3]
+check("evidence takes its ATT&CK techniques from the same tagging as the ATT&CK view", [(x["id"], x["name"], x["status"]) for x in dashboard.evidence_of(export_entry("ev_3", pair))["attack"]] == [(x["technique"], x["name"], x["status"]) for x in expected] and expected)
+every = list(json.load(open(dashboard.attack.ATTACK_FILE if hasattr(dashboard.attack, "ATTACK_FILE") else "app/data/attack.json"))["signals"])
+many = dashboard.evidence_of(export_entry("ev_4", [sig(name, "risk", "HIGH") for name in every]))
+check("a record that matches many techniques shows the first three, in the tagging order", len(many["attack"]) == 3 and [x["id"] for x in many["attack"]] == [x["technique"] for x in dashboard.attack.tag(every, [], severities={n: "HIGH" for n in every})["tags"][:3]], str(many["attack"]))
+real_tag = dashboard.attack.tag_entry
+for failure in (KeyError, TypeError, ValueError):
+    def broken(entry, found=None, failure=failure):
+        raise failure("damaged record")
+    dashboard.attack.tag_entry = broken
+    try:
+        damaged = dashboard.evidence_of(export_entry("ev_5", pair))
+    finally:
+        dashboard.attack.tag_entry = real_tag
+    check(f"a record the tagging cannot read ({failure.__name__}) still gives evidence, without techniques", damaged["attack"] == [] and len(damaged["signals"]) == 2)
+bare = dashboard.evidence_of(export_entry("ev_2", [], target={"kind": "unknown", "ref": None, "suffix": None, "age_bucket": "unknown", "has_userinfo": True, "brand": None, "technique": None}))
+check("evidence of a record with no signals and no target is still built", bare["signals"] == [] and bare["more_signals"] == 0 and bare["brand"] is None and bare["userinfo"] is True and bare["attack"] == [])
+check("an entry without an export gives empty evidence, not a crash", dashboard.evidence_of({"seq": 1, "kind": "decision", "payload": {}})["signals"] == [])
+
+
+class RecordStore:
+    """Records keyed by event reference, counting how often the log is read."""
+    def __init__(self, refs):
+        self.records = {ref: export_entry(ref, [sig("brand.impersonation", "risk", "HIGH")]) for ref in refs}
+        self.reads = []
+
+    def entries(self, kind, subject, after, limit):
+        self.reads.append((kind, subject, after, limit))
+        return [self.records[subject]] if subject in self.records else []
+
+
+def waiting(ident, hours, ref=None, queue="approval"):
+    return {"id": ident, "record_ref": ref or "ev_" + ident, "created_ts": "2026-01-01T00:00:00Z", "queue": queue, "proposed_action": "QUARANTINE", "hours_left": hours, "merged_events": 0, "status": "pending"}
+
+
+rs = RecordStore(["ev_a", "ev_b", "ev_c"])
+rows = dashboard.queue_view(rs, [waiting("b", 40), waiting("n", None), waiting("a", 5), waiting("c", 5.0, ref="ev_gone"), waiting("d", -2)])
+check("the queue puts the items that expire first on top, unknown time last", [r["id"] for r in rows] == ["d", "a", "c", "b", "n"], str([r["id"] for r in rows]))
+check("each queue item keeps its fields and gains its evidence", rows[1]["evidence"]["brand"] == "paypal" and rows[1]["queue"] == "approval" and rows[1]["evidence_read"] is True)
+check("an item whose record is gone has no evidence and says it was looked for", rows[2]["evidence"] is None and rows[2]["evidence_read"] is True)
+check("evidence is read as one log entry per item, by its subject", all(read[0] == "decision" and read[2] == 0 and read[3] == 1 for read in rs.reads) and len(rs.reads) == 5, str(rs.reads))
+many = RecordStore([f"ev_{n}" for n in range(40)])
+rows = dashboard.queue_view(many, [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)])
+check("evidence is read for the first items only, the rest are marked as not read", len(many.reads) == dashboard.QUEUE_SHOWN and sum(r["evidence_read"] for r in rows) == dashboard.QUEUE_SHOWN and rows[dashboard.QUEUE_SHOWN]["evidence"] is None and len(rows) == 40)
+crowd = dashboard.analyst_view(many, {"pending": [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)], "by_status": {"pending": 40}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {})
+check("the analyst view lists the 25 most urgent items, all with their evidence, and still reports the total waiting", len(crowd["queue"]) == 25 and crowd["queue_total"] == 40 and [item["id"] for item in crowd["queue"]] == [str(n) for n in range(25)] and all(item["evidence_read"] and item["evidence"] for item in crowd["queue"]), f'{len(crowd["queue"])} of {crowd["queue_total"]}')
+check("the queue view does not change the items it was given", "evidence" not in waiting("x", 1))
+
+layer_state = {"intel": {"enabled": True, "feeds": {"openphish": {"age_hours": 3.2, "stale": False}, "urlhaus": {"age_hours": 70.0, "stale": True}, "tranco": {"age_hours": None, "stale": True}}},
+               "policy": {"breaker_in_window": 20, "breaker_limit": 20}, "ai": {"model": "m", "reachable": True, "model_present": False}, "sandbox": {"enabled": True}, "retention": {"current": {"days_left": 12.5}}}
+trust = dashboard.trust_strip({"ok": True, "first_break": None}, {"entries": 42}, layer_state)
+check("trust: the log is intact and its size is shown", trust["audit"] == {"ok": True, "entries": 42, "first_break": None})
+check("trust: stale feeds are named and the oldest age is the largest known age", trust["feeds"] == {"enabled": True, "total": 3, "stale": ["tranco", "urlhaus"], "oldest_hours": 70.0})
+check("trust: the breaker is tripped when the window is full", trust["breaker"] == {"in_window": 20, "limit": 20, "tripped": True})
+layer_state["policy"]["breaker_in_window"] = 19
+check("trust: the breaker is not tripped one below the limit", dashboard.trust_strip({"ok": True}, {}, layer_state)["breaker"]["tripped"] is False)
+check("trust: AI, sandbox and key are passed on", (trust["ai"], trust["sandbox"], trust["key"]) == ({"model": "m", "reachable": True, "model_present": False}, {"enabled": True}, {"days_left": 12.5}))
+check("trust problems: stale feeds, a missing model and a full breaker are named, a healthy log is not", trust["problems"] == ["Threat feeds are stale: tranco, urlhaus", "The local AI is running but its model is not installed", "The circuit breaker is full: further automatic quarantines wait for approval"], str(trust["problems"]))
+nine = [{"id": f"ac_{n}", "source": "automatic" if n % 2 else "approval", "created_ts": f"2026-01-01T00:00:{n:02d}Z"} for n in range(18)]
+class NoStore:
+    def entries(self, *args):
+        return []
+many_actions = dashboard.analyst_view(NoStore(), {"pending": [], "by_status": {}, "ttl_hours": 72}, nine, {"ok": True}, {}, {})
+check("the analyst view hands over at most five automatic and five by-hand actions", len(many_actions["automatic"]) == 5 and len(many_actions["by_hand"]) == 5, f'{len(many_actions["automatic"])} / {len(many_actions["by_hand"])}')
+fine = dashboard.trust_strip({"ok": True}, {}, {"ai": {"reachable": True, "model_present": True}, "intel": {"enabled": True, "feeds": {"a": {"age_hours": 1, "stale": False}}}, "policy": {"breaker_in_window": 3, "breaker_limit": 20}})
+check("trust problems: a healthy system has none", fine["problems"] == [])
+off = dashboard.trust_strip({"ok": True}, {}, {"ai": {"reachable": False, "model_present": False}, "intel": {"enabled": False, "feeds": {"a": {"age_hours": 100, "stale": True}}}})
+check("trust problems: an unreachable AI is named; stale feeds are not a problem while feeds are switched off", off["problems"] == ["The local AI is not reachable"], str(off["problems"]))
+cut = dashboard.trust_strip({"ok": False, "first_break": {"seq": 7, "reason": "x"}}, {}, {})
+unknown = dashboard.trust_strip({"ok": True}, {}, {"ai": {"reachable": None, "model_present": False}})
+check("trust problems: an AI whose state is unknown is not reported as missing its model", unknown["problems"] == [], str(unknown["problems"]))
+check("trust problems: a broken log says where it broke", cut["problems"] == ["The audit log does not verify (first break at entry 7)"], str(cut["problems"]))
+check("trust problems: a break without a position still reads well", dashboard.trust_strip({"ok": False}, {}, {})["problems"] == ["The audit log does not verify"])
+broken = dashboard.trust_strip({"ok": False, "first_break": {"seq": 7, "reason": "x"}}, {"entries": 9}, {})
+check("trust: a broken log is reported with where it broke", broken["audit"]["ok"] is False and broken["audit"]["first_break"]["seq"] == 7)
+check("trust: layers that could not be read give unknowns, not a crash", broken["breaker"] == {"in_window": None, "limit": None, "tripped": False} and broken["feeds"]["enabled"] is False and broken["feeds"]["oldest_hours"] is None and broken["ai"]["reachable"] is None)
+
+acts = [{"id": str(n), "source": "automatic" if n % 3 else "approval", "created_ts": f"2026-01-01T00:00:{n:02d}Z"} for n in range(30)]
+view = dashboard.analyst_view(RecordStore([]), {"pending": [waiting("a", 3)], "by_status": {"pending": 7}, "ttl_hours": 72}, acts, {"ok": True}, {"entries": 1}, {})
+check("analyst view: actions are split by who started them and limited", len(view["automatic"]) == len(view["by_hand"]) == dashboard.ACTIONS_SHOWN and all(a["source"] == "automatic" for a in view["automatic"]) and all(a["source"] != "automatic" for a in view["by_hand"]))
+check("analyst view: the total waiting comes from the status count, not the length shown", view["queue_total"] == 7 and len(view["queue"]) == 1 and view["ttl_hours"] == 72)
+
 # ---------- through the real application ----------
 CANARY = "canary-zq81x"
 ADDRESS = f"victim.{CANARY}@example.org"
@@ -135,6 +238,25 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
         check("messages per day add up", len(data["mail"]["by_day"]) == 7 and sum(sum(v for k, v in r.items() if k != "day") for r in data["mail"]["by_day"]) == 2)
         check("risk signals are counted", any(name == "brand.impersonation" for name, _ in data["decisions"]["top_signals"]), str(data["decisions"]["top_signals"][:3]))
 
+        an = data["analyst"]
+        check("analyst view: one row per pending item, with its evidence", len(an["queue"]) == len(data["approvals"]["pending"]) == an["queue_total"] and all(r["evidence"] for r in an["queue"]), str(an["queue_total"]))
+        check("analyst view: the queue is ordered by time left", [r["hours_left"] for r in an["queue"]] == sorted(r["hours_left"] for r in an["queue"]))
+        first = an["queue"][0]
+        stored = dashboard.get_store().entries("decision", first["record_ref"], 0, 1)[0]["payload"]["export"]
+        check("analyst view: the evidence is what the log holds for that event", first["evidence"]["risk"] == stored["combined_risk"] and first["evidence"]["brand"] == stored["target"]["brand"] and first["evidence"]["recommended"] == stored["recommended_action"])
+        approvals_with_brand = [r for r in an["queue"] if r["queue"] == "approval"]
+        check("analyst view: a proposal to quarantine names the brand and its risk signals", approvals_with_brand and all(r["evidence"]["brand"] and any(x["signal"] == "brand.impersonation" for x in r["evidence"]["signals"]) for r in approvals_with_brand))
+        check("analyst view: the trust strip says the log is intact and the sandbox is off", an["trust"]["audit"]["ok"] is True and an["trust"]["audit"]["entries"] == status["entries"] and an["trust"]["sandbox"]["enabled"] is False and an["trust"]["breaker"]["tripped"] is False)
+        check("analyst view: the key's days left match the retention card", an["trust"]["key"]["days_left"] == data["layers"]["retention"]["current"]["days_left"])
+        check("analyst view: actions are listed with who started them", all(x["source"] in ("automatic", "approval") for x in an["automatic"] + an["by_hand"]) and len(an["automatic"]) >= 1)
+        broken_call = dashboard.analyst_view
+        dashboard.analyst_view = lambda *args, **kwargs: 1 / 0
+        try:
+            survived = api.get("/dashboard/api/overview").json()
+        finally:
+            dashboard.analyst_view = broken_call
+        check("a failure in the analyst view leaves the other views intact", survived["analyst"] == {} and survived["approvals"]["pending"] and survived["decisions"]["scanned"] == 10)
+
         listed = api.get("/approvals", params={"status": "pending", "limit": 200}).json()
         items = listed if isinstance(listed, list) else listed.get("items", listed.get("approvals", []))
         check("pending approvals match the approval endpoint", len(data["approvals"]["pending"]) == len(items) > 0, f"{len(data['approvals']['pending'])} vs {len(items)}")
@@ -164,6 +286,7 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
         check("a decision from the page's endpoint works with the token", decided.status_code == 200, decided.text[:120])
         data = api.get("/dashboard/api/overview").json()
         check("decided item leaves the pending list and appears in the history", all(p["id"] != proposal["id"] for p in data["approvals"]["pending"]) and data["approvals"]["recent_decided"][0]["id"] == proposal["id"])
+        check("analyst view: a decided item leaves the analyst queue and the total drops", all(r["id"] != proposal["id"] for r in data["analyst"]["queue"]) and data["analyst"]["queue_total"] == len(data["approvals"]["pending"]))
         mbx = data["mailbox"]
         check("mailbox actions are summarised", mbx["total"] == 3 and mbx["by_action"] == {"flag": 2, "move": 1} and mbx["by_done"] == {"done": 2, "not done": 1} and len(mbx["recent"]) == 3 and mbx["recent"][0]["verdict"] == "ALERT")
         a2 = data["approvals"]
@@ -218,8 +341,16 @@ check("page has no external script tag", "<script src" not in html and "<link" n
 check("page never writes HTML from data", "innerHTML" not in script and "outerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script and "eval(" not in script)
 check("token is not stored", not re.search(r"localStorage|sessionStorage|document\.cookie|indexedDB", script))
 check("token goes only in the header of same-origin calls", script.count("X-Audit-Token") == 1 and not re.search(r"fetch\(\s*[\"'`]https?:", script) and "XMLHttpRequest" not in script and "WebSocket" not in script and "sendBeacon" not in script)
+check("/dashboard is the analyst console: one view, no tab strip, a link to the full dashboard", 'new URLSearchParams(location.search).get("view") === "full"' in script and 'tab: FULL ? "overview" : "analyst"' in script and 'const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"]' in script and "nav.hidden = !FULL" in script and 'href="?view=full"' in html)
+check("?view=full keeps the nine earlier views and leaves the analyst view out of them", re.search(r'\[\["overview", "Overview"\], \["approvals", "Approvals"\], \["actions", "Actions"\], \["mail", "Mail"\], \["system", "Layers"\], \["audit", "Audit"\], \["evaluation", "Evaluation"\], \["policy", "Policy"\], \["tryit", "Try it"\]\]', script) is not None)
+check("the console has no export or print button, and each mode links to the other", 'class="fullonly"' in html and html.count('class="fullonly"') == 2 and "node.hidden = !FULL" in script and 'FULL ? "Analyst console" : "Full dashboard"' in script and "Analyst console" in script)
+check("the lookup and the two notes have their own element ids, and the analyst view has no lookup of its own", html.count('id: "lookupid"') == 1 and "al-lookup" not in html and html.count('id: "note"') == 1 and html.count('id: "note-analyst"') == 1 and "noteValue" in script)
+check("the analyst view keeps its details open across the 30-second redraw", "open: new Set()" in script and script.count("remembered(") >= 3 and "state.open.add(key)" in script and "state.open.delete(key)" in script)
+check("the analyst view shows three signals up front, five recent actions, and a status line that names problems", "SIGNALS_UP_FRONT = 3" in script and "RECENT_SHOWN = 5" in script and "t.problems.map" in script and "All checks normal" in script)
+check("the analyst view draws its values as text, never as markup", "innerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script)
+check("the analyst view reuses the decision and release buttons of the other views", "decideButtons(item)" in script and "actionButtons(x)" in script and script.count("function decideButtons") == 1 and script.count("function actionButtons") == 1)
 check("page checks the analyst id the way the API does", "^[a-z0-9_.\\-]{1,32}$" in html)
-check("page covers every view", all(f'id="tab-{t}"' in html for t in ("overview", "approvals", "actions", "mail", "system", "audit", "evaluation", "policy", "tryit")))
+check("page covers every view", all(f'id="tab-{t}"' in html for t in ("analyst", "overview", "approvals", "actions", "mail", "system", "audit", "evaluation", "policy", "tryit")))
 check("page can look an event up, export and print", "/audit/lookup" in script and "Export JSON" in html and "window.print" in script and "createObjectURL" in script)
 check("page shows pending status first on the overview", script.index('"Pending status"') < script.index('"Decisions"'))
 check("page has a dark theme and a phone layout", "prefers-color-scheme: dark" in html and "viewport" in html)
