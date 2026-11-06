@@ -33,22 +33,33 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-LINK = "https://paypal-secure-login.browser-check.xyz/signin"
+LINKS = ["https://paypal-secure-login.verify-now.xyz/signin", "https://secure-microsoft365-account.top/login?id=1", "https://t.co/q2phh6b",
+         "https://amaz0n-support-center.click/help", "https://netflix-billing-update.shop/pay", "https://dhl-parcel-track.live/track"]
 ORIGIN = "http://dashboard.test"
 
 with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
     import os
     os.environ["EVAL_DIR"] = str(Path(name) / "ev")
+    from app.audit import get_store
     from app.main import app
     with Client(app) as api:
-        for n in range(3):
-            api.post("/analyze/audited", json={"event_id": f"B-{n}", "payload": {"url": LINK.replace("signin", f"signin{n}"), "domain_age_days": 3}}, params={"mode": "baseline_only", "policy_mode": "advisory"})
-        api.post("/analyze/audited", json={"event_id": "B-grey", "payload": {"url": "https://t.co/q2phh6b", "domain_age_days": 2}}, params={"mode": "baseline_only", "policy_mode": "advisory"})
+        params = {"mode": "baseline_only", "policy_mode": "advisory"}
+        for n in range(3):  # three links on one domain become one waiting item
+            api.post("/analyze/audited", json={"event_id": f"B-{n}", "payload": {"url": LINKS[0].replace("signin", f"signin{n}"), "domain_age_days": 3}}, params=params)
+        for n, link in enumerate(LINKS[1:], 3):
+            api.post("/analyze/audited", json={"event_id": f"B-{n}", "payload": {"url": link, "domain_age_days": 2 + n}}, params=params)
+        store = get_store()
+        brand_of = {}
+        for item in store.list_approvals("pending", "approval", 100):  # waiting items are created in the same second, so pick by brand, not by position
+            record = store.entries("decision", item["record_ref"], 0, 1)
+            brand_of[(dashboard.evidence_of(record[0]) or {}).get("brand")] = item
+        store.decide_approval(brand_of["amazon"]["id"], "approve", "tester", "private words")
+        store.decide_approval(brand_of["microsoft"]["id"], "reject", "colleague")
         overview = api.get("/dashboard/api/overview").json()
 
 queue = overview["analyst"]["queue"]
 page_html = dashboard.PAGE.read_text(encoding="utf-8")
-sent, lookups = [], []
+sent, lookups, asked = [], [], []
 served = {"overview": overview}
 
 
@@ -58,6 +69,7 @@ def answer(route):
     if url.split("?")[0] == ORIGIN + "/dashboard":
         route.fulfill(status=200, content_type="text/html", body=page_html)
     elif "/dashboard/api/overview" in url:
+        asked.append(url)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(served["overview"]))
     elif url.endswith("/decide"):
         sent.append({"url": url, "body": json.loads(request.post_data or "{}"), "token": request.headers.get("x-audit-token")})
@@ -85,7 +97,7 @@ with sync_playwright() as pw:
     text = page.inner_text("#tab-analyst")
     check("nothing prints null, undefined or NaN", not any(word in text for word in ("null", "undefined", "NaN")), "")
     rows = page.query_selector_all("#tab-analyst table >> nth=0 >> tbody tr")
-    check("one table row per waiting item", len(rows) == len(queue) >= 2, f"{len(rows)} rows, {len(queue)} items")
+    check("one table row per waiting item", len(rows) == len(queue) >= 3, f"{len(rows)} rows, {len(queue)} items")
     check("a quarantine proposal shows its risk, brand and top signals up front", all(word in text for word in ("Risk 0.9", "imitates paypal", "brand.impersonation", "domain.age_recent")), "")
     check("the techniques and the other detail are behind the details toggle, not up front", page.query_selector_all("#tab-analyst tbody details[open]") == [] and not page.is_visible("#tab-analyst tbody tr:first-child details >> text=uncertainty"))
     page.click("#tab-analyst tbody tr:first-child summary")
@@ -102,7 +114,12 @@ with sync_playwright() as pw:
     served["overview"] = {**overview, "analyst": {**overview["analyst"], "queue_total": len(queue) + 63}}
     page.click("#refresh")
     page.wait_for_timeout(400)
-    check("when more items wait than are listed, the console says how many and where the rest are", f"Showing the {len(queue)} that expire first, of {len(queue) + 63} waiting" in " ".join(page.inner_text("#tab-analyst").split()) and "Approvals, in the full dashboard" in page.inner_text("#tab-analyst"))
+    flat_text = " ".join(page.inner_text("#tab-analyst").split())
+    check("when more items wait than are listed, the console says how many and offers to load more", f"Showing the {len(queue)} that expire first, of {len(queue) + 63} waiting" in flat_text and page.is_visible("#tab-analyst button:has-text('Load 25 more')"))
+    page.click("#tab-analyst button:has-text('Load 25 more')")
+    page.wait_for_timeout(400)
+    check("loading more asks the server for 50 items", "queue=50" in asked[-1] and "queue=25" in asked[-2], str(asked[-2:]))
+    page.evaluate("state.queueLimit = 25")
     served["overview"] = overview
     page.click("#refresh")
     page.wait_for_timeout(300)
@@ -113,7 +130,7 @@ with sync_playwright() as pw:
     check("a review item says what the analyst is asked", "phishing or benign?" in flat)
     tiles = page.eval_on_selector_all("#tab-analyst .tile .l", "ts => ts.map(t => t.textContent)")
     check("the trust strip has five tiles: log, feeds, AI, breaker, sandbox", len(tiles) == 5 and tiles[0].startswith("audit log,") and "circuit breaker" in tiles[3] and tiles[4] == "sandbox", str(tiles))
-    first_time_left = page.inner_text("#tab-analyst table tbody tr:first-child td:first-child")
+    first_time_left = page.inner_text("#tab-analyst table tbody tr:first-child td:nth-child(2)")
     check("the time left is shown as hours", "h left" in first_time_left, first_time_left)
 
     page.click("#tab-analyst button:has-text('Approve') >> nth=0")
@@ -134,6 +151,78 @@ with sync_playwright() as pw:
     page.click("#tab-analyst button:has-text('Benign') >> nth=0")
     page.wait_for_timeout(300)
     check("an analyst_review item offers phishing and benign, and Benign sends benign", len(sent) == 3 and sent[2]["body"]["decision"] == "benign" and review["id"] in sent[2]["url"], str(sent[-1:]))
+
+    shown = lambda: page.query_selector_all("#tab-analyst #al-list tbody tr")
+    page.fill("#al-search", "netflix")
+    check("filtering by a brand leaves the items that mention it", len(shown()) == 1 and "netflix" in shown()[0].inner_text())
+    page.fill("#al-search", "T1")
+    check("filtering by an ATT&CK id finds the items tagged with it", len(shown()) >= 1)
+    page.fill("#al-search", "no-such-thing")
+    check("a filter that matches nothing says so and offers no empty table", len(shown()) == 0 and "Nothing in the loaded items matches" in page.inner_text("#al-list"))
+    page.fill("#al-search", "")
+    check("clearing the filter brings every item back", len(shown()) == len(queue))
+    page.select_option("#tab-analyst select >> nth=0", "REVIEW")
+    check("the proposal filter keeps only the chosen kind", len(shown()) == sum(1 for item in queue if item["proposed_action"] == "REVIEW") >= 1)
+    page.select_option("#tab-analyst select >> nth=0", "")
+    page.select_option("#tab-analyst select >> nth=1", "risk")
+    risks = [float(row.inner_text().split("Risk ")[1].split()[0]) for row in shown()]
+    check("sorting by risk puts the highest first", risks == sorted(risks, reverse=True) and len(risks) == len(queue), str(risks))
+    page.select_option("#tab-analyst select >> nth=1", "time")
+
+    rows_of = lambda kind: [index for index, item in enumerate(queue) if item["queue"] == kind]
+    approvals_rows = rows_of("approval")
+    before = len(sent)
+    for index in approvals_rows[:2]:
+        page.click(f"#tab-analyst #al-list tbody tr:nth-child({index + 1}) input[type=checkbox]")
+    check("picking two items shows a bar to answer them together", page.is_visible("#tab-analyst .bulk button:has-text('Approve 2')") and "2 selected" in page.inner_text("#tab-analyst .bulk"))
+    page.click("#tab-analyst .bulk button:has-text('Approve 2')")
+    check("the first click asks for confirmation and sends nothing", len(sent) == before and page.is_visible("#tab-analyst .bulk button:has-text('Confirm: Approve 2')"))
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({rows_of('analyst_review')[0] + 1}) input[type=checkbox]")
+    check("picking another item cancels the confirmation, and a mixed pick offers no bulk answer", "from both queues" in page.inner_text("#tab-analyst #al-list") and len(sent) == before)
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({rows_of('analyst_review')[0] + 1}) input[type=checkbox]")
+    page.click("#tab-analyst .bulk button:has-text('Approve 2')")
+    page.click("#tab-analyst .bulk button:has-text('Confirm: Approve 2')")
+    page.wait_for_timeout(500)
+    ids_sent = [entry["url"].split("/approvals/")[1].split("/")[0] for entry in sent[before:]]
+    check("the second click answers each picked item once, with the analyst, token and note", len(sent) == before + 2 and sorted(ids_sent) == sorted(queue[i]["id"] for i in approvals_rows[:2]) and all(entry["body"]["decision"] == "approve" and entry["body"]["analyst"] == "tester" and entry["token"] == "T0KEN" and entry["body"]["note"] == "from the analyst view" for entry in sent[before:]), str(sent[before:]))
+    check("after answering, the picks are cleared", page.query_selector("#tab-analyst .bulk") is None)
+    sent[:] = sent[:before]  # keep the later checks' bookkeeping as before
+    for index in approvals_rows[:2]:
+        page.click(f"#tab-analyst #al-list tbody tr:nth-child({index + 1}) input[type=checkbox]")
+    page.click("#tab-analyst .bulk button:has-text('Reject 2')")
+    page.click("#tab-analyst .bulk button:has-text('Confirm: Reject 2')")
+    page.wait_for_timeout(500)
+    check("a bulk reject sends reject for every picked item", len(sent) == before + 2 and all(entry["body"]["decision"] == "reject" for entry in sent[before:]), str([(e["url"][-12:], e["body"]) for e in sent[before:]]))
+    sent[:] = sent[:before]
+
+    page.click("#tab-analyst #al-list tbody tr:nth-child(1) input[type=checkbox]")
+    page.fill("#token", "")
+    page.click("#tab-analyst .bulk button >> nth=0")
+    check("without a token, a bulk answer sends nothing and does not ask for confirmation", len(sent) == before and "Confirm" not in page.inner_text("#tab-analyst .bulk"))
+    page.fill("#token", "T0KEN")
+    page.click("#tab-analyst .bulk button:has-text('Clear')")
+
+    decided_rows = lambda: page.query_selector_all("#tab-analyst #al-decided tbody tr")
+    check("the decided list shows only the analyst's own answers, with no note", len(decided_rows()) == 1 and "tester" in decided_rows()[0].inner_text() and "private words" not in page.inner_text("#tab-analyst"))
+    page.uncheck("#al-mine")
+    check("unticking 'only mine' shows everyone's answers", len(decided_rows()) == 2 and "colleague" in page.inner_text("#al-decided"))
+    page.check("#al-mine")
+    page.fill("#analyst", "nobody")
+    check("an analyst with no answers yet is told so", "No decision by nobody yet" in page.inner_text("#al-decided"))
+    page.fill("#analyst", "tester")
+
+    page.fill("#al-lookupid", "B-0")
+    page.click("#tab-analyst button:has-text('Look up')")
+    page.wait_for_timeout(300)
+    check("the console's own lookup sends the event id and shows the answer there", lookups == [{"event_id": "B-0"}] and "Nothing is stored" in page.inner_text("#al-lookupout") and page.inner_text("#lookupout") == "" if page.query_selector("#lookupout") else lookups == [{"event_id": "B-0"}], page.inner_text("#al-lookupout")[:40])
+    lookups.clear()
+
+    page.fill("#al-search", "paypal")
+    page.evaluate("load()")
+    page.wait_for_timeout(500)
+    check("a refresh does not replace the box someone is typing in", page.evaluate("document.activeElement.id") == "al-search" and page.input_value("#al-search") == "paypal")
+    page.fill("#al-search", "")
+    page.click("#tab-analyst .section-title >> nth=0")
 
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(200)

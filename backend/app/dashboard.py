@@ -287,6 +287,8 @@ def layers() -> dict:
 
 QUEUE_SHOWN = 25        # items of the waiting queue that get their evidence read from the log
 ACTIONS_SHOWN = 5
+QUEUE_MAX = 100       # the approvals summary keeps the 100 oldest waiting items
+DECIDED_SHOWN = 30
 SIGNALS_SHOWN = 4
 SEVERITY = {severity.value: rank for severity, rank in SEVERITY_RANK.items()}
 
@@ -325,17 +327,17 @@ def evidence_of(entry: dict | None, found: dict | None = None) -> dict | None:
     }
 
 
-def queue_view(store, pending: list[dict]) -> list[dict]:
+def queue_view(store, pending: list[dict], limit: int = QUEUE_SHOWN) -> list[dict]:
     """The waiting items, the ones that will expire first on top, each with its evidence."""
     found = attack.catalog()
     ordered = sorted(pending, key=lambda item: (item["hours_left"] is None, item["hours_left"] if item["hours_left"] is not None else 0, item["created_ts"]))
     rows = []
     for number, item in enumerate(ordered):
         entry = None
-        if number < QUEUE_SHOWN:
+        if number < limit:
             found_entries = store.entries("decision", item["record_ref"], 0, 1)
             entry = found_entries[0] if found_entries else None
-        rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": number < QUEUE_SHOWN})
+        rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": number < limit})
     return rows
 
 
@@ -372,20 +374,28 @@ def trust_strip(verify: dict, status: dict, lay: dict) -> dict:
     }
 
 
-def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, status: dict, lay: dict) -> dict:
+def decided_view(approvals: dict) -> list[dict]:
+    """The items people have already answered, newest answer first. Notes are left out: they are free text."""
+    fields = ("id", "queue", "proposed_action", "status", "decision", "decided_by", "decided_ts", "merged_events")
+    answered = sorted(approvals.get("recent_decided", []), key=lambda item: item.get("decided_ts") or "", reverse=True)
+    return [{name: item.get(name) for name in fields} for item in answered[:DECIDED_SHOWN]]
+
+
+def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, status: dict, lay: dict, limit: int = QUEUE_SHOWN) -> dict:
     """One screen for the person on duty, built from what the overview already holds plus the record behind each waiting item."""
-    queue = queue_view(store, approvals["pending"])[:QUEUE_SHOWN]  # the most urgent ones, each with its evidence; the page says how many more wait
+    queue = queue_view(store, approvals["pending"], limit)[:limit]  # the most urgent ones, each with its evidence; the page says how many more wait
     return {
         "trust": trust_strip(verify, status, lay),
         "queue": queue,
         "queue_total": approvals["by_status"].get("pending", len(queue)),
         "ttl_hours": approvals["ttl_hours"],
+        "decided": decided_view(approvals),
         "automatic": [item for item in actions if item.get("source") == "automatic"][:ACTIONS_SHOWN],
         "by_hand": [item for item in actions if item.get("source") != "automatic"][:ACTIONS_SHOWN],
     }
 
 
-def overview(days: int = 30, scan: int = DEFAULT_SCAN) -> dict:
+def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN) -> dict:
     store = get_store()
     status = store.status()
     decisions = recent("decision", store, scan)
@@ -403,7 +413,7 @@ def overview(days: int = 30, scan: int = DEFAULT_SCAN) -> dict:
         "decisions": decisions_summary(decisions, days),
         "mail": mail_summary(mail, days),
         "approvals": approvals,
-        "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay), {}),
+        "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay, queue), {}),
         "funnel": [{"step": label, "n": kinds.get(kind, 0)} for label, kind in (("proposed", "approval_requested"), ("joined an open item", "approval_merged"), ("decided by a person", "approval_decided"), ("action executed", "action_executed"), ("action released", "action_released"))],
         "feedback": safely(lambda: feedback_summary(feedback, days), {}),
         "mailbox": safely(lambda: mailbox_summary(mailbox, days), {}),
@@ -465,8 +475,8 @@ def dashboard_page():
 
 
 @router.get("/dashboard/api/overview")
-def dashboard_overview(days: int = 30, scan: int = DEFAULT_SCAN):
-    return overview(min(max(days, 1), 365), min(max(scan, 1), 20000))
+def dashboard_overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN):
+    return overview(min(max(days, 1), 365), min(max(scan, 1), 20000), min(max(queue, 1), QUEUE_MAX))
 
 
 @router.get("/dashboard/api/evaluation")

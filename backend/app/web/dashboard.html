@@ -148,7 +148,7 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
 // Two screens in one page. /dashboard is the analyst console (one view, no tabs); /dashboard?view=full has the nine views for understanding and demonstration.
 const FULL = new URLSearchParams(location.search).get("view") === "full";
-const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), days: 30, run: null, point: null, timer: null };
+const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), search: "", proposed: "", sort: "time", picked: new Set(), confirm: null, queueLimit: 25, mineOnly: true, days: 30, run: null, point: null, timer: null };
 const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
 
 function h(tag, attrs, ...children) {
@@ -334,7 +334,7 @@ function render() {
 }
 
 // ---------- analyst ----------
-const SIGNALS_UP_FRONT = 3, RECENT_SHOWN = 5;
+const SIGNALS_UP_FRONT = 3, RECENT_SHOWN = 5, QUEUE_MAX = 100;
 const AGE_TEXT = { lt_7d: "under 7 days old", lt_30d: "7 to 30 days old", lt_365d: "30 days to a year old", gte_365d: "over a year old", unknown: "age unknown" };
 const words = slug => slug ? String(slug).replace(/_/g, " ") : "";
 const twoDigits = v => (v === null || v === undefined || isNaN(Number(v))) ? "-" : Number(v).toFixed(2);
@@ -374,7 +374,88 @@ function statusLine(t) {
       bad ? t.problems.map(text => h("div", {}, "! " + text)) : "All checks normal"),
     h("details", remembered("checks"), h("summary", {}, "the checks"), trustTiles(t)));
 }
-function drawAnalyst(o) {
+function clearPicks() { state.picked.clear(); state.confirm = null; drawQueue(); }
+function queueRows(queue) {
+  const wanted = state.search.trim().toLowerCase();
+  const rows = queue.filter(item => {
+    if (state.proposed && item.proposed_action !== state.proposed) return false;
+    if (!wanted) return true;
+    const e = item.evidence;
+    const words = [item.proposed_action, item.queue, e && e.brand, e && e.technique, e && e.suffix, ...(e ? e.signals.map(sg => sg.signal) : []), ...(e ? e.attack.map(t => t.id + " " + t.name) : [])];
+    return words.filter(Boolean).join(" ").toLowerCase().includes(wanted);
+  });
+  if (state.sort === "risk") rows.sort((x, y) => ((y.evidence ? y.evidence.risk : -1) ?? -1) - ((x.evidence ? x.evidence.risk : -1) ?? -1));
+  return rows;
+}
+function bulkBar(items) {
+  if (!items.length) return "";
+  const clear = h("button", { onclick: clearPicks }, "Clear");
+  if (new Set(items.map(item => item.queue)).size > 1) return h("div", { class: "note" }, `${items.length} selected, from both queues. Pick items of one kind to answer them together. `, clear);
+  const choices = items[0].queue === "approval" ? [["approve", "Approve", "primary"], ["reject", "Reject", "danger"]] : [["phishing", "Phishing", "danger"], ["benign", "Benign", ""]];
+  const asked = state.confirm && state.confirm.count === items.length ? state.confirm.decision : null;
+  return h("div", { class: "row bulk", style: { margin: "6px 0" } }, h("b", {}, `${items.length} selected`),
+    choices.map(([decision, label, kind]) => h("button", { class: kind, onclick: () => askMany(items, decision) }, asked === decision ? `Confirm: ${label} ${items.length}` : `${label} ${items.length}`)), clear);
+}
+function askMany(items, decision) {
+  if (!needsToken()) return;
+  const asked = state.confirm && state.confirm.decision === decision && state.confirm.count === items.length;
+  if (!asked) { state.confirm = { decision, count: items.length }; drawQueue(); return; }
+  state.confirm = null;
+  decideMany(items, decision);
+}
+async function decideMany(items, decision) {
+  const analyst = needsToken();
+  if (!analyst) return;
+  const note = noteValue();
+  let done = 0;
+  const failed = [];
+  for (const item of items) {
+    try { await post(`/approvals/${item.id}/decide`, { decision, analyst, note }, true); done += 1; state.picked.delete(item.id); }
+    catch (error) { failed.push(error.message); }
+  }
+  toast(`${decision}: ${done} of ${items.length} done` + (failed.length ? `; ${failed.length} failed (${failed[0]})` : ""));
+  await load();
+}
+function drawQueue() {
+  const box = document.getElementById("al-list");
+  if (!box || !state.overview) return;
+  const a = state.overview.analyst, queue = a.queue || [];
+  for (const id of [...state.picked]) if (!queue.some(item => item.id === id)) state.picked.delete(id);
+  const rows = queueRows(queue), picked = queue.filter(item => state.picked.has(item.id));
+  const everyone = rows.length > 0 && rows.every(item => state.picked.has(item.id));
+  const pick = item => h("input", { type: "checkbox", title: "select", checked: state.picked.has(item.id) ? true : null, onchange: event => { if (event.target.checked) state.picked.add(item.id); else state.picked.delete(item.id); state.confirm = null; drawQueue(); } });
+  const all = h("input", { type: "checkbox", title: "select all shown", checked: everyone ? true : null, onchange: event => { for (const item of rows) { if (event.target.checked) state.picked.add(item.id); else state.picked.delete(item.id); } state.confirm = null; drawQueue(); } });
+  const filtered = state.search.trim() || state.proposed;
+  const more = a.queue_total > queue.length;
+  clear(box).append(
+    bulkBar(picked),
+    queue.length
+      ? (rows.length
+        ? h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, [h("th", {}, all), ...["Time left", "Proposed", "Why", "Decide"].map(t => h("th", {}, t))])),
+          h("tbody", {}, rows.map(item => h("tr", {}, [pick(item), timeBar(item, a.ttl_hours), h("div", {}, badge(item.proposed_action), item.queue === "analyst_review" ? h("div", { class: "muted" }, "phishing or benign?") : null, item.merged_events ? h("div", { class: "muted" }, (1 + item.merged_events) + " events") : null), whyCell(item), decideButtons(item)].map(cell => h("td", {}, cell)))))))
+        : h("div", { class: "empty" }, "Nothing in the loaded items matches."))
+      : h("div", { class: "empty" }, "Nothing is waiting for a person."),
+    h("div", { class: "row muted", style: { margin: "6px 0" } },
+      filtered ? `${rows.length} of the ${queue.length} loaded match. ` : "",
+      more ? `Showing the ${queue.length} that expire first, of ${a.queue_total} waiting.` : "",
+      more && queue.length < QUEUE_MAX ? h("button", { onclick: () => { state.queueLimit = Math.min(QUEUE_MAX, state.queueLimit + 25); load(); } }, "Load 25 more") : "",
+      more && queue.length >= QUEUE_MAX ? " The rest are in Approvals, in the full dashboard." : ""));
+}
+function drawDecided() {
+  const box = document.getElementById("al-decided");
+  if (!box || !state.overview) return;
+  const me = document.getElementById("analyst").value.trim();
+  const all = state.overview.analyst.decided || [];
+  const mine = state.mineOnly && me ? all.filter(item => item.decided_by === me) : all;
+  clear(box).append(
+    mine.length
+      ? table(["When", "Item", "Answer", "By"], mine.slice(0, RECENT_SHOWN * 2).map(item => [when(item.decided_ts), h("div", {}, badge(item.proposed_action), item.merged_events ? h("span", { class: "muted" }, "  " + (1 + item.merged_events) + " events") : ""), item.decision, item.decided_by]))
+      : h("div", { class: "empty" }, state.mineOnly && me ? `No decision by ${me} yet.` : "No decision has been made yet."),
+    h("div", { class: "muted" }, "An approved action can be released under Recently done. A rejected or answered item cannot be reopened."));
+}
+function drawAnalyst(o, force) {
+  const focus = document.activeElement;
+  if (!force && focus && focus.closest && focus.closest("#tab-analyst") && ["INPUT", "SELECT"].includes(focus.tagName) && focus.type !== "checkbox") return;  // do not redraw under someone who is typing
   const kept = (document.getElementById("note-analyst") || {}).value || "";
   const root = clear(document.getElementById("tab-analyst"));
   const a = o.analyst || {};
@@ -383,20 +464,33 @@ function drawAnalyst(o) {
   const done = [...(a.automatic || []), ...(a.by_hand || [])].sort((x, y) => (y.created_ts || "").localeCompare(x.created_ts || "")).slice(0, RECENT_SHOWN);
   const note = h("input", { id: "note-analyst", style: { width: "min(100%, 28em)", boxSizing: "border-box" }, placeholder: "note for the next decision (optional)" });
   note.value = kept;
+  const proposals = [...new Set(queue.map(item => item.proposed_action))].sort();
+  const search = h("input", { id: "al-search", placeholder: "filter: brand, signal, ATT&CK id", autocomplete: "off", oninput: event => { state.search = event.target.value; state.confirm = null; drawQueue(); } });
+  search.value = state.search;
+  const proposed = select(["", ...proposals], state.proposed, name => name || "all proposals", name => { state.proposed = name === 0 ? "" : name; state.confirm = null; drawQueue(); });
+  const order = select(["time", "risk"], state.sort, name => name === "time" ? "soonest to expire first" : "highest risk first", name => { state.sort = name; drawQueue(); });
+  const mine = h("input", { type: "checkbox", id: "al-mine", checked: state.mineOnly ? true : null, onchange: event => { state.mineOnly = event.target.checked; drawDecided(); } });
+  const lookup = h("input", { id: "al-lookupid", style: { width: "min(100%, 24em)", boxSizing: "border-box" }, placeholder: "event id, e.g. SEED-1234567", autocomplete: "off" });
   root.append(
     statusLine(a.trust),
     h("div", { class: "section-title" }, `Needs a decision (${fmt(a.queue_total)})`),
     h("div", { class: "muted" }, `Expiring first on top. With no answer in ${a.ttl_hours} h an item closes and nothing is done.`),
     h("div", { class: "row", style: { margin: "8px 0" } }, note),
-    queue.length
-      ? table(["Time left", "Proposed", "Why", "Decide"], queue.map(item => [timeBar(item, a.ttl_hours), h("div", {}, badge(item.proposed_action), item.queue === "analyst_review" ? h("div", { class: "muted" }, "phishing or benign?") : null, item.merged_events ? h("div", { class: "muted" }, (1 + item.merged_events) + " events") : null), whyCell(item), decideButtons(item)]), [3])
-      : h("div", { class: "empty" }, "Nothing is waiting for a person."),
-    a.queue_total > queue.length ? h("div", { class: "muted" }, `Showing the ${queue.length} that expire first, of ${a.queue_total} waiting. The rest are in Approvals, in the full dashboard.`) : "",
+    h("div", { class: "row", style: { margin: "8px 0" } }, search, proposed, order),
+    h("div", { id: "al-list" }),
+    h("div", { class: "section-title" }, "Decided"),
+    h("div", { class: "row muted" }, mine, h("label", { for: "al-mine" }, "only mine (the analyst id in the header)")),
+    h("div", { id: "al-decided" }),
     h("div", { class: "section-title" }, "Recently done"),
     done.length
       ? table(["When", "Action", "Status", "By", "Undo"], done.map(x => [when(x.created_ts), badge(x.action), x.status, x.source, actionButtons(x)]))
       : h("div", { class: "empty" }, "No action has been taken yet."),
-    h("div", { class: "muted", style: { marginTop: "12px" } }, "Trends, mail, layers, policy, evaluation and lookups are in the full dashboard (top right)."));
+    h("div", { class: "section-title" }, "Look up an event"),
+    h("div", { class: "row" }, lookup, h("button", { class: "primary", onclick: () => lookupInto("al-lookupid", "al-lookupout") }, "Look up")),
+    h("div", { id: "al-lookupout" }),
+    h("div", { class: "muted", style: { marginTop: "12px" } }, "Trends, mail, layers, policy and evaluation are in the full dashboard (top right)."));
+  drawQueue();
+  drawDecided();
 }
 
 // ---------- overview ----------
@@ -784,7 +878,7 @@ async function tryMail(raw, policyMode, out) {
 // ---------- loading ----------
 async function load() {
   try {
-    state.overview = await api(`/dashboard/api/overview?days=${state.days}`);
+    state.overview = await api(`/dashboard/api/overview?days=${state.days}&queue=${state.queueLimit}`);
     document.getElementById("updated").textContent = "updated " + new Date().toLocaleTimeString();
   } catch (error) {
     document.getElementById("updated").textContent = "could not load: " + error.message;
@@ -798,6 +892,7 @@ function schedule() {
   clearInterval(state.timer);
   state.timer = setInterval(() => { if (document.getElementById("auto").checked && !["tryit", "evaluation"].includes(state.tab) && document.visibilityState === "visible") load(); }, 30000);
 }
+document.getElementById("analyst").addEventListener("input", () => { if (state.tab === "analyst") drawDecided(); });
 document.getElementById("refresh").addEventListener("click", async () => { state.evaluation = null; await load(); if (state.tab === "evaluation") drawEvaluation(); toast("refreshed"); });
 document.getElementById("exportjson").addEventListener("click", () => {
   if (!state.overview) { toast("Nothing is loaded yet."); return; }

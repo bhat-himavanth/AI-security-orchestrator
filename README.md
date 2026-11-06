@@ -52,7 +52,7 @@ flowchart TD
 | 21 | Dashboard: one page for approvals, decisions, mail, layer health, audit and the evaluation; approve, reject and release from it; read-only summaries, no external resource | 57 unit, 35 validate | `phase-21` | [doc](docs/phase-21-documentation.md) |
 | 21b | Dashboard completion: pending status, funnel, activity, decided items, privacy counters, policy view, CSV/JSON export | 83 + 41 checks | `phase-21b` | [doc](docs/phase-21b-documentation.md) |
 | 22 | Retention: key rotation with destruction, expiry of working tables | 193 retention tests, validate 40/0 | `phase-22` | [doc](docs/phase-22-documentation.md) |
-| 23 | Analyst console: a separate screen for the person on duty (status line, 25 most urgent items with reasons, recent actions); the nine earlier views stay at /dashboard?view=full; backup and rollback scripts | [phase-23-documentation.md](docs/phase-23-documentation.md) |
+| 23 | Analyst console: a separate duty screen (status line, queue with reasons, filter, sort, bulk answers, decided list, event lookup) beside the full dashboard (?view=full); backup and rollback scripts | 149 unit, 47 browser, 31 live |
 
 ## Run locally
 

@@ -149,6 +149,23 @@ rows = dashboard.queue_view(many, [waiting(str(n), n, ref=f"ev_{n}") for n in ra
 check("evidence is read for the first items only, the rest are marked as not read", len(many.reads) == dashboard.QUEUE_SHOWN and sum(r["evidence_read"] for r in rows) == dashboard.QUEUE_SHOWN and rows[dashboard.QUEUE_SHOWN]["evidence"] is None and len(rows) == 40)
 crowd = dashboard.analyst_view(many, {"pending": [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)], "by_status": {"pending": 40}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {})
 check("the analyst view lists the 25 most urgent items, all with their evidence, and still reports the total waiting", len(crowd["queue"]) == 25 and crowd["queue_total"] == 40 and [item["id"] for item in crowd["queue"]] == [str(n) for n in range(25)] and all(item["evidence_read"] and item["evidence"] for item in crowd["queue"]), f'{len(crowd["queue"])} of {crowd["queue_total"]}')
+few = dashboard.analyst_view(many, {"pending": [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)], "by_status": {"pending": 40}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {}, 7)
+check("the analyst view takes the number of items to list; evidence is read for exactly those", len(few["queue"]) == 7 and all(item["evidence_read"] for item in few["queue"]) and few["queue_total"] == 40, str(len(few["queue"])))
+wide = dashboard.queue_view(many, [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)], 30)
+check("queue_view reads evidence for as many items as it is told to", sum(1 for item in wide if item["evidence_read"]) == 30 and wide[29]["evidence_read"] and not wide[30]["evidence_read"])
+asked = []
+real_overview = dashboard.overview
+dashboard.overview = lambda days=30, scan=0, queue=0: asked.append(queue) or {}
+for wanted in (0, -5, 1, 60, 1000):
+    dashboard.dashboard_overview(30, 100, wanted)
+dashboard.overview = real_overview
+check("the endpoint keeps the number of listed items between 1 and 100", asked == [1, 1, 1, 60, 100], str(asked))
+rows = [{"id": f"ap_{n}", "queue": "approval", "proposed_action": "QUARANTINE", "status": "approved", "decision": "approve", "decided_by": "tester", "decided_ts": f"2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z", "merged_events": 0, "note": "private words", "record_ref": "ev_x"} for n in range(45)]
+answered = dashboard.decided_view({"recent_decided": rows})
+check("decided items: newest answer first, at most 30, only the listed fields, never the note", len(answered) == 30 and answered[0]["id"] == "ap_44" and answered[-1]["id"] == "ap_15" and set(answered[0]) == {"id", "queue", "proposed_action", "status", "decision", "decided_by", "decided_ts", "merged_events"}, str(set(answered[0])))
+check("decided items: nothing decided gives an empty list", dashboard.decided_view({}) == [] and dashboard.decided_view({"recent_decided": []}) == [])
+with_decided = dashboard.analyst_view(many, {"pending": [], "by_status": {}, "ttl_hours": 72, "recent_decided": rows[:3]}, [], {"ok": True}, {}, {})
+check("the analyst view carries the decided items", len(with_decided["decided"]) == 3)
 check("the queue view does not change the items it was given", "evidence" not in waiting("x", 1))
 
 layer_state = {"intel": {"enabled": True, "feeds": {"openphish": {"age_hours": 3.2, "stale": False}, "urlhaus": {"age_hours": 70.0, "stale": True}, "tranco": {"age_hours": None, "stale": True}}},
@@ -344,8 +361,11 @@ check("token goes only in the header of same-origin calls", script.count("X-Audi
 check("/dashboard is the analyst console: one view, no tab strip, a link to the full dashboard", 'new URLSearchParams(location.search).get("view") === "full"' in script and 'tab: FULL ? "overview" : "analyst"' in script and 'const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"]' in script and "nav.hidden = !FULL" in script and 'href="?view=full"' in html)
 check("?view=full keeps the nine earlier views and leaves the analyst view out of them", re.search(r'\[\["overview", "Overview"\], \["approvals", "Approvals"\], \["actions", "Actions"\], \["mail", "Mail"\], \["system", "Layers"\], \["audit", "Audit"\], \["evaluation", "Evaluation"\], \["policy", "Policy"\], \["tryit", "Try it"\]\]', script) is not None)
 check("the console has no export or print button, and each mode links to the other", 'class="fullonly"' in html and html.count('class="fullonly"') == 2 and "node.hidden = !FULL" in script and 'FULL ? "Analyst console" : "Full dashboard"' in script and "Analyst console" in script)
-check("the lookup and the two notes have their own element ids, and the analyst view has no lookup of its own", html.count('id: "lookupid"') == 1 and "al-lookup" not in html and html.count('id: "note"') == 1 and html.count('id: "note-analyst"') == 1 and "noteValue" in script)
+check("the lookups and the two notes have their own element ids", html.count('id: "lookupid"') == 1 and html.count('id: "al-lookupid"') == 1 and html.count('id: "al-lookupout"') == 1 and html.count('id: "note"') == 1 and html.count('id: "note-analyst"') == 1 and "noteValue" in script)
 check("the analyst view keeps its details open across the 30-second redraw", "open: new Set()" in script and script.count("remembered(") >= 3 and "state.open.add(key)" in script and "state.open.delete(key)" in script)
+check("the console can filter, sort, pick several items and answer them together after a second click", all(word in script for word in ("function queueRows", "function bulkBar", "function askMany", "function decideMany", "Confirm: ")) and 'id: "al-search"' in html and 'state.sort === "risk"' in script)
+check("the console lists who decided what, offers the analyst's own, and loads more items on request", "function drawDecided" in script and 'id: "al-decided"' in html and "queue=${state.queueLimit}" in script and "Load 25 more" in script)
+check("a redraw never replaces an input someone is typing in", "do not redraw under someone who is typing" in script)
 check("the analyst view shows three signals up front, five recent actions, and a status line that names problems", "SIGNALS_UP_FRONT = 3" in script and "RECENT_SHOWN = 5" in script and "t.problems.map" in script and "All checks normal" in script)
 check("the analyst view draws its values as text, never as markup", "innerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script)
 check("the analyst view reuses the decision and release buttons of the other views", "decideButtons(item)" in script and "actionButtons(x)" in script and script.count("function decideButtons") == 1 and script.count("function actionButtons") == 1)

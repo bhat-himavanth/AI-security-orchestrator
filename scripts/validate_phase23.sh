@@ -30,14 +30,14 @@ test_text "the page is the analyst console by default and the full dashboard wit
 test_text "the page keeps the Overview view for the full dashboard" "$(cat backend/app/web/dashboard.html)" '\["overview", "Overview"\]'
 
 echo "--- offline suites"
-suite "Dashboard tests (55 checks added)" "Passed: 140   Failed: 0" "$DASH_UNIT_CMD"
+suite "Dashboard tests (64 checks added)" "Passed: 149   Failed: 0" "$DASH_UNIT_CMD"
 suite "Retention tests unchanged" "Passed: 193   Failed: 0" "$RETENTION_UNIT_CMD"
 suite "Audit tests unchanged" "Passed: 149   Failed: 0" "$AUDIT_UNIT_CMD"
 suite "Privacy tests unchanged" "Passed: 129   Failed: 0" "$PRIVACY_UNIT_CMD"
 last=$($BROWSER_UNIT_CMD 2>&1 | tail -1)
 case "$last" in
-  "Passed: 28   Failed: 0") pass "Browser test (28 checks)" ;;
-  skipped*) warn "Browser test skipped: no Playwright in the API image (it ran here with 28 checks; to run it, install Playwright where you run Python)" ;;
+  "Passed: 47   Failed: 0") pass "Browser test (47 checks)" ;;
+  skipped*) warn "Browser test skipped: no Playwright in the API image (it ran here with 47 checks; to run it, install Playwright where you run Python)" ;;
   *) fail "Browser test (got: $last)" ;;
 esac
 
@@ -50,6 +50,11 @@ test_json "the trust strip has audit, feeds, ai, breaker, sandbox, key and a lis
 test_json "the lists of actions hold at most 5 each" "$overview" '(.analyst.automatic | length) <= 5 and (.analyst.by_hand | length) <= 5'
 test_json "the queue is the pending approvals (same count as the Approvals view)" "$overview" '.analyst.queue_total == .approvals.by_status.pending'
 test_json "the queue shows at most 25 and is ordered by time left" "$overview" '(.analyst.queue | length) <= 25 and ([.analyst.queue[].hours_left | select(. != null)] as $h | $h == ($h | sort))'
+test_json "the overview lists decided items (newest first, at most 30, no free-text note)" "$overview" '(.analyst.decided | length) <= 30 and all(.analyst.decided[]; has("decided_by") and (has("note") | not)) and ([.analyst.decided[].decided_ts | select(. != null)] as $t | $t == ($t | sort | reverse))'
+two=$(curl -s --max-time 60 "$API/dashboard/api/overview?queue=2")
+test_json "the queue parameter limits the listed items (queue=2 lists at most 2)" "$two" '(.analyst.queue | length) <= 2 and .analyst.queue_total == '"$(echo "$overview" | jq -r '.analyst.queue_total')"
+big=$(curl -s --max-time 60 "$API/dashboard/api/overview?queue=100000")
+test_json "the queue parameter is capped at 100" "$big" '(.analyst.queue | length) <= 100'
 test_json "every queue item has its record and an evidence entry" "$overview" 'all(.analyst.queue[]; has("evidence") and has("evidence_read") and has("record_ref"))'
 test_json "the older views are still in the overview" "$overview" 'has("decisions") and has("mail") and has("approvals") and has("actions") and has("layers") and has("attack")'
 if echo "$overview" | grep -Eq '"(key|secret|token)": *"[0-9a-f]{64}"'; then fail "the overview holds a key, secret or token field with 64 hex characters"; else pass "the overview holds no key material (the 64-character values in it are audit-chain hashes)"; fi
