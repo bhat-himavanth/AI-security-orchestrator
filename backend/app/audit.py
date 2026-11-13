@@ -151,6 +151,12 @@ def api_token() -> str:
         return value
 
 
+def analyst_auth_off() -> bool:
+    """ANALYST_AUTH=off lets the analyst actions (approve, reject, feedback, release, retry) run without the token.
+    The default is 'token'. Administrative endpoints (retention, anchoring, ingest, sandbox, expiry) always need the token."""
+    return os.getenv("ANALYST_AUTH", "token").strip().lower() == "off"
+
+
 def check_token(given: str | None) -> None:
     if not given or not hmac.compare_digest(given.encode("utf-8"), api_token().encode("utf-8")):
         raise AuditError(403, "a valid audit token is required for this action")

@@ -53,6 +53,7 @@ flowchart TD
 | 21b | Dashboard completion: pending status, funnel, activity, decided items, privacy counters, policy view, CSV/JSON export | 83 + 41 checks | `phase-21b` | [doc](docs/phase-21b-documentation.md) |
 | 22 | Retention: key rotation with destruction, expiry of working tables | 193 retention tests, validate 40/0 | `phase-22` | [doc](docs/phase-22-documentation.md) |
 | 23 | Analyst console: a separate duty screen (status line, queue with reasons, filter, sort, bulk answers, decided list, event lookup) beside the full dashboard (?view=full); backup and rollback scripts | 149 unit, 47 browser, 31 live |
+| 24 | Analyst sign-in switch (ANALYST_AUTH, token off for analyst actions for now), scrolling queue with 25 per page and arrows, review of the dashboard | 38 sign-in, 159 unit, 71 browser, 26 live |
 
 ## Run locally
 

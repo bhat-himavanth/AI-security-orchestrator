@@ -8,6 +8,7 @@ does not carry, so where they are missing the test says so and exits cleanly:
 No network is used: the page and every call it makes are answered from here.
 """
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -70,7 +71,7 @@ def answer(route):
         route.fulfill(status=200, content_type="text/html", body=page_html)
     elif "/dashboard/api/overview" in url:
         asked.append(url)
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(served["overview"]))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(served["pager"](url) if served.get("pager") else served["overview"]))
     elif url.endswith("/decide"):
         sent.append({"url": url, "body": json.loads(request.post_data or "{}"), "token": request.headers.get("x-audit-token")})
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"approval": {"status": "approved"}, "action": None}))
@@ -111,15 +112,81 @@ with sync_playwright() as pw:
     page.click("#refresh")
     page.wait_for_timeout(400)
     check("with no problem the status line says all checks normal", page.inner_text("#tab-analyst .statusline").strip() == "All checks normal" and "statusline ok" in page.get_attribute("#tab-analyst .statusline", "class"))
-    served["overview"] = {**overview, "analyst": {**overview["analyst"], "queue_total": len(queue) + 63}}
+    pool = [{**queue[number % len(queue)], "id": f"pool_{number}"} for number in range(60)]
+
+    def pager(url):  # the server's paging, in miniature: 63 items wait, the first 60 can be paged through
+        start = int(re.search(r"offset=(\d+)", url).group(1))
+        size = int(re.search(r"queue=(\d+)", url).group(1))
+        return {**overview, "analyst": {**overview["analyst"], "queue": pool[start:start + size], "queue_total": len(pool) + 3, "queue_offset": start, "queue_page": size, "queue_reachable": len(pool)}}
+
+    served["pager"] = pager
     page.click("#refresh")
     page.wait_for_timeout(400)
-    flat_text = " ".join(page.inner_text("#tab-analyst").split())
-    check("when more items wait than are listed, the console says how many and offers to load more", f"Showing the {len(queue)} that expire first, of {len(queue) + 63} waiting" in flat_text and page.is_visible("#tab-analyst button:has-text('Load 25 more')"))
-    page.click("#tab-analyst button:has-text('Load 25 more')")
+    words = lambda: " ".join(page.inner_text("#tab-analyst #al-list").split())
+    shown = lambda: page.query_selector_all("#tab-analyst #al-list tbody tr")
+    previous, following = "#tab-analyst button:has-text('Previous 25')", "#tab-analyst button:has-text('Next 25')"
+    check("the first page asks for 25 items from the start", "queue=25&offset=0" in asked[-1], asked[-1])
+    check("the first page says which items it holds and how many pages there are", "Items 1-25 of 63, page 1 of 3" in words(), words()[-160:])
+    check("the first page has 25 rows, no way back, a way forward and a note about the items beyond reach", len(shown()) == 25 and page.is_disabled(previous) and not page.is_disabled(following) and "The other 3 are in Approvals" in words())
+    page.click("#tab-analyst tbody tr:nth-child(1) input[type=checkbox]")
+    page.click(following)
     page.wait_for_timeout(400)
-    check("loading more asks the server for 50 items", "queue=50" in asked[-1] and "queue=25" in asked[-2], str(asked[-2:]))
-    page.evaluate("state.queueLimit = 25")
+    check("the forward arrow asks for the next 25", "queue=25&offset=25" in asked[-1], asked[-1])
+    check("the second page says items 26 to 50 and offers both arrows", "Items 26-50 of 63, page 2 of 3" in words() and not page.is_disabled(previous) and not page.is_disabled(following) and len(shown()) == 25)
+    check("moving to another page drops the ticks, so a bulk answer never reaches items that are out of sight", "Approve 1" not in words() and "Reject 1" not in words())
+    page.click(following)
+    page.wait_for_timeout(400)
+    check("the last page holds the remaining items and has no forward arrow", "Items 51-60 of 63, page 3 of 3" in words() and page.is_disabled(following) and len(shown()) == 10)
+    page.click(previous)
+    page.wait_for_timeout(400)
+    check("the back arrow asks for the 25 before", "queue=25&offset=25" in asked[-1], asked[-1])
+    page.click(following)
+    page.wait_for_timeout(400)
+    del pool[45:]  # the last page was answered away while it was open
+    page.click("#refresh")
+    page.wait_for_timeout(600)
+    check("when the page the analyst is on has emptied, the console steps back to the last page that still has items", "offset=50" in asked[-2] and "offset=25" in asked[-1] and "Items 26-45" in words(), str(asked[-2:]))
+    page.fill("#analyst", "tester")
+    page.fill("#token", "secret-for-the-test")
+    approve_rows = lambda: page.evaluate("() => [...document.querySelectorAll('#tab-analyst #al-list tbody tr')].map((row, number) => row.innerText.includes('Approve') ? number : -1).filter(number => number >= 0)")
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({approve_rows()[0] + 1}) input[type=checkbox]")
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({approve_rows()[1] + 1}) input[type=checkbox]")
+    page.click("#tab-analyst .bulk button:has-text('Approve 2')")
+    check("a first click on a bulk button waits for the second", page.is_visible("#tab-analyst .bulk button:has-text('Confirm: Approve 2')"))
+    page.click(previous)
+    page.wait_for_timeout(400)
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({approve_rows()[0] + 1}) input[type=checkbox]")
+    page.click(f"#tab-analyst #al-list tbody tr:nth-child({approve_rows()[1] + 1}) input[type=checkbox]")
+    check("a confirmation waiting on one page does not carry over to the same pick on another page", page.is_visible("#tab-analyst .bulk button:has-text('Approve 2')") and not page.is_visible("#tab-analyst .bulk button:has-text('Confirm: Approve 2')"))
+    page.click(following)
+    page.wait_for_timeout(400)
+    page.fill("#analyst", "")
+    page.fill("#token", "")
+    check("the old Load more and Back buttons are gone", "Load 25 more" not in words() and "Back to 25" not in words())
+    served["pager"] = None
+    page.evaluate("state.page = 0")
+    many = [{**queue[number % len(queue)], "id": f"many_{number}"} for number in range(30)]
+    served["overview"] = {**overview, "analyst": {**overview["analyst"], "queue": many, "queue_total": 30, "queue_reachable": 30}}
+    page.click("#refresh")
+    page.wait_for_timeout(500)
+    box = page.query_selector("#tab-analyst #al-box")
+    box_info = box.evaluate("e => ({over: getComputedStyle(e).overflowY, high: e.clientHeight, full: e.scrollHeight})") if box else {}
+    check("when every waiting item can be paged through, there is no note about items beyond reach", "are in Approvals" not in page.inner_text("#tab-analyst #al-list"))
+    check("a long queue sits in its own scrolling box, not in the page", bool(box) and box_info["over"] == "auto" and box_info["full"] > box_info["high"], str(box_info))
+    check("the box is at most 70 percent of the window high", bool(box) and box_info["high"] <= 0.7 * page.viewport_size["height"], f"{box_info} in a window {page.viewport_size['height']} high")
+    check("the page says to scroll inside the list", "Scroll inside the list" in page.inner_text("#tab-analyst #al-list"))
+    box.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    page.wait_for_timeout(200)
+    heads = page.evaluate("() => { const b = document.getElementById('al-box').getBoundingClientRect(); const h = document.querySelector('#al-box thead th').getBoundingClientRect(); return [h.top - b.top, getComputedStyle(document.querySelector('#al-box thead th')).position]; }")
+    check("scrolled to the bottom, the column names stay at the top of the box", heads[1] == "sticky" and abs(heads[0]) <= 2, str(heads))
+    check("the last item can be reached inside the box", page.is_visible("#tab-analyst #al-box tbody tr:last-child"))
+    box.evaluate("e => { e.scrollTop = 0; }")
+    served["overview"] = overview
+    page.click("#refresh")
+    page.wait_for_timeout(300)
+    check("a short queue shows no scroll hint", "Scroll inside the list" not in page.inner_text("#tab-analyst #al-list"))
+    served["pager"] = None
+    page.evaluate("state.page = 0")
     served["overview"] = overview
     page.click("#refresh")
     page.wait_for_timeout(300)
@@ -158,7 +225,7 @@ with sync_playwright() as pw:
     page.fill("#al-search", "T1")
     check("filtering by an ATT&CK id finds the items tagged with it", len(shown()) >= 1)
     page.fill("#al-search", "no-such-thing")
-    check("a filter that matches nothing says so and offers no empty table", len(shown()) == 0 and "Nothing in the loaded items matches" in page.inner_text("#al-list"))
+    check("a filter that matches nothing says so and offers no empty table", len(shown()) == 0 and "Nothing on this page matches" in page.inner_text("#al-list"))
     page.fill("#al-search", "")
     check("clearing the filter brings every item back", len(shown()) == len(queue))
     page.select_option("#tab-analyst select >> nth=0", "REVIEW")
@@ -260,6 +327,39 @@ with sync_playwright() as pw:
     page.click("#modelink")
     page.wait_for_selector("#tab-analyst.active", timeout=8000)
     check("the link back opens the console again, without a tab strip", not page.is_visible("#tabs") and "view=full" not in page.url, page.url)
+
+    # sign-in switched off (ANALYST_AUTH=off on the server): no token box, a note, and decisions without a token
+    off = {**overview, "analyst": {**overview["analyst"], "trust": {**overview["analyst"]["trust"], "auth": {"analyst_actions": "off"},
+           "notes": ["Sign-in is switched off: anyone who can open this page can approve and reject. The analyst id is recorded but not verified."]}}}
+    served["overview"] = off
+    page.click("#refresh")
+    page.wait_for_timeout(400)
+    check("with sign-in off the token box is hidden and the analyst id box stays", not page.is_visible("#token") and page.is_visible("#analyst"))
+    check("with sign-in off the console says so in amber, not as a problem", "Sign-in is switched off" in page.inner_text("#tab-analyst .statusline.note") and "statusline note" in page.get_attribute("#tab-analyst .statusline.note", "class") and "statusline bad" in page.get_attribute("#tab-analyst .statusline", "class"))
+    sent[:] = []
+    first_approval = next(index for index, item in enumerate(queue) if item["queue"] == "approval")
+    approve_row = f"#tab-analyst #al-list tbody tr:nth-child({first_approval + 1}) button:has-text('Approve')"
+    page.click(approve_row)
+    check("with sign-in off, Approve without an analyst id sends nothing and asks only for the id", sent == [] and "Type an analyst id in the header first" in page.inner_text("#toast") and "token" not in page.inner_text("#toast"), page.inner_text("#toast")[:70])
+    page.fill("#analyst", "tester")
+    page.click(approve_row)
+    page.wait_for_timeout(400)
+    check("with sign-in off, Approve sends the decision and the analyst id and no token header", len(sent) == 1 and sent[0]["body"]["analyst"] == "tester" and sent[0]["body"]["decision"] == "approve" and sent[0]["token"] is None, str(sent))
+    sent[:] = []
+    approval_rows = [index for index, item in enumerate(queue) if item["queue"] == "approval"]
+    for index in approval_rows[:2]:
+        page.click(f"#tab-analyst #al-list tbody tr:nth-child({index + 1}) input[type=checkbox]")
+    page.click("#tab-analyst .bulk button:has-text('Approve 2')")
+    page.click("#tab-analyst .bulk button:has-text('Confirm: Approve 2')")
+    page.wait_for_timeout(500)
+    check("with sign-in off a bulk answer works without a token as well", len(sent) == 2 and all(entry["token"] is None and entry["body"]["analyst"] == "tester" for entry in sent), str(sent))
+    served["overview"] = overview
+    page.click("#refresh")
+    page.wait_for_timeout(400)
+    check("when the server turns sign-in on again, the token box returns and the note goes", page.is_visible("#token") and page.query_selector("#tab-analyst .statusline.note") is None)
+    sent[:] = []
+    page.click(approve_row)
+    check("and Approve asks for the token again", sent == [] and "audit token" in page.inner_text("#toast"), page.inner_text("#toast")[:70])
     browser.close()
 
 print(f"\nPassed: {passed}   Failed: {len(failures)}")

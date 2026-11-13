@@ -155,11 +155,29 @@ wide = dashboard.queue_view(many, [waiting(str(n), n, ref=f"ev_{n}") for n in ra
 check("queue_view reads evidence for as many items as it is told to", sum(1 for item in wide if item["evidence_read"]) == 30 and wide[29]["evidence_read"] and not wide[30]["evidence_read"])
 asked = []
 real_overview = dashboard.overview
-dashboard.overview = lambda days=30, scan=0, queue=0: asked.append(queue) or {}
+dashboard.overview = lambda days=30, scan=0, queue=0, offset=0: asked.append((queue, offset)) or {}
 for wanted in (0, -5, 1, 60, 1000):
     dashboard.dashboard_overview(30, 100, wanted)
+check("the endpoint keeps the number of listed items between 1 and 100", [item[0] for item in asked] == [1, 1, 1, 60, 100], str(asked))
+asked.clear()
+for wanted in (-3, 0, 25, 75, 5000):
+    dashboard.dashboard_overview(30, 100, 25, wanted)
 dashboard.overview = real_overview
-check("the endpoint keeps the number of listed items between 1 and 100", asked == [1, 1, 1, 60, 100], str(asked))
+check("the endpoint keeps the start of the page between 0 and 100 and passes it on", [item[1] for item in asked] == [0, 0, 25, 75, 100], str(asked))
+pending_forty = [waiting(str(n), n, ref=f"ev_{n}") for n in range(40)]
+second_page = dashboard.analyst_view(many, {"pending": pending_forty, "by_status": {"pending": 40}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {}, 25, 25)
+check("the second page holds the items after the first 25, still most urgent first", [item["id"] for item in second_page["queue"]] == [str(n) for n in range(25, 40)] and second_page["queue_offset"] == 25 and second_page["queue_page"] == 25, str([item["id"] for item in second_page["queue"]]))
+check("a page reads evidence only for its own items and says so", all(item["evidence_read"] and item["evidence"] for item in second_page["queue"]))
+paged_reads = RecordStore([f"ev_{n}" for n in range(40)])
+dashboard.queue_view(paged_reads, pending_forty, 10, 20)
+check("queue_view reads the log for the page it is asked for, not for the pages before it", len(paged_reads.reads) == 10 and {read[1] for read in paged_reads.reads} == {f"ev_{n}" for n in range(20, 30)}, str(len(paged_reads.reads)))
+paged_rows = dashboard.queue_view(paged_reads, pending_forty, 10, 20)
+check("queue_view marks as read only the items of the requested page", [row["evidence_read"] for row in paged_rows] == [False] * 20 + [True] * 10 + [False] * 10 and paged_rows[5]["evidence"] is None)
+check("the analyst view says how many items can be paged through and how many wait in all", second_page["queue_reachable"] == 40 and second_page["queue_total"] == 40)
+huge = dashboard.analyst_view(many, {"pending": [waiting(str(n), n, ref=f"ev_{n % 40}") for n in range(100)], "by_status": {"pending": 130}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {}, 25, 100)
+check("past the 100 the summary keeps, the view is empty and the 100 are reported as the reachable ones", huge["queue"] == [] and huge["queue_reachable"] == 100 and huge["queue_total"] == 130)
+beyond = dashboard.analyst_view(many, {"pending": pending_forty, "by_status": {"pending": 40}, "ttl_hours": 72}, [], {"ok": True}, {"entries": 1}, {}, 25, 40)
+check("a page that starts after the last item is empty, not an error", beyond["queue"] == [] and beyond["queue_total"] == 40)
 rows = [{"id": f"ap_{n}", "queue": "approval", "proposed_action": "QUARANTINE", "status": "approved", "decision": "approve", "decided_by": "tester", "decided_ts": f"2026-01-01T00:{n // 60:02d}:{n % 60:02d}Z", "merged_events": 0, "note": "private words", "record_ref": "ev_x"} for n in range(45)]
 answered = dashboard.decided_view({"recent_decided": rows})
 check("decided items: newest answer first, at most 30, only the listed fields, never the note", len(answered) == 30 and answered[0]["id"] == "ap_44" and answered[-1]["id"] == "ap_15" and set(answered[0]) == {"id", "queue", "proposed_action", "status", "decision", "decided_by", "decided_ts", "merged_events"}, str(set(answered[0])))
@@ -257,6 +275,14 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
 
         an = data["analyst"]
         check("analyst view: one row per pending item, with its evidence", len(an["queue"]) == len(data["approvals"]["pending"]) == an["queue_total"] and all(r["evidence"] for r in an["queue"]), str(an["queue_total"]))
+        if an["queue_total"] >= 3:
+            page_one = api.get("/dashboard/api/overview", params={"queue": 2, "offset": 0}).json()["analyst"]
+            page_two = api.get("/dashboard/api/overview", params={"queue": 2, "offset": 2}).json()["analyst"]
+            ids_one, ids_two = [r["id"] for r in page_one["queue"]], [r["id"] for r in page_two["queue"]]
+            check("analyst view over HTTP: the offset parameter pages through the queue with no item twice and none missing", len(ids_one) == 2 and ids_two and not set(ids_one) & set(ids_two) and (ids_one + ids_two) == [r["id"] for r in an["queue"]][:len(ids_one + ids_two)] and page_two["queue_offset"] == 2 and page_two["queue_total"] == an["queue_total"], str((ids_one, ids_two)))
+            check("analyst view over HTTP: every item on the second page has its evidence", all(r["evidence"] for r in page_two["queue"]))
+        else:
+            check("analyst view over HTTP: enough items to page through", False, str(an["queue_total"]))
         check("analyst view: the queue is ordered by time left", [r["hours_left"] for r in an["queue"]] == sorted(r["hours_left"] for r in an["queue"]))
         first = an["queue"][0]
         stored = dashboard.get_store().entries("decision", first["record_ref"], 0, 1)[0]["payload"]["export"]
@@ -364,7 +390,7 @@ check("the console has no export or print button, and each mode links to the oth
 check("the lookups and the two notes have their own element ids", html.count('id: "lookupid"') == 1 and html.count('id: "al-lookupid"') == 1 and html.count('id: "al-lookupout"') == 1 and html.count('id: "note"') == 1 and html.count('id: "note-analyst"') == 1 and "noteValue" in script)
 check("the analyst view keeps its details open across the 30-second redraw", "open: new Set()" in script and script.count("remembered(") >= 3 and "state.open.add(key)" in script and "state.open.delete(key)" in script)
 check("the console can filter, sort, pick several items and answer them together after a second click", all(word in script for word in ("function queueRows", "function bulkBar", "function askMany", "function decideMany", "Confirm: ")) and 'id: "al-search"' in html and 'state.sort === "risk"' in script)
-check("the console lists who decided what, offers the analyst's own, and loads more items on request", "function drawDecided" in script and 'id: "al-decided"' in html and "queue=${state.queueLimit}" in script and "Load 25 more" in script)
+check("the console lists who decided what, offers the analyst's own, and pages through the waiting items 25 at a time", "function drawDecided" in script and 'id: "al-decided"' in html and "queue=${PAGE}&offset=${state.page * PAGE}" in script and "Next 25" in script and "Previous 25" in script)
 check("a redraw never replaces an input someone is typing in", "do not redraw under someone who is typing" in script)
 check("the analyst view shows three signals up front, five recent actions, and a status line that names problems", "SIGNALS_UP_FRONT = 3" in script and "RECENT_SHOWN = 5" in script and "t.problems.map" in script and "All checks normal" in script)
 check("the analyst view draws its values as text, never as markup", "innerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script)

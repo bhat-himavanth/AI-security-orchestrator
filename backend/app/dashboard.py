@@ -30,7 +30,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
 from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, retention, sandbox, textclf
-from app.audit import MAX_LIMIT, get_store, load_config as audit_config
+from app.audit import MAX_LIMIT, analyst_auth_off, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
 from app.intel.paths import intel_enabled
 from app.schemas import SEVERITY_RANK
@@ -327,17 +327,17 @@ def evidence_of(entry: dict | None, found: dict | None = None) -> dict | None:
     }
 
 
-def queue_view(store, pending: list[dict], limit: int = QUEUE_SHOWN) -> list[dict]:
-    """The waiting items, the ones that will expire first on top, each with its evidence."""
+def queue_view(store, pending: list[dict], limit: int = QUEUE_SHOWN, offset: int = 0) -> list[dict]:
+    """The waiting items, the ones that will expire first on top, each with its evidence. Only the page [offset, offset + limit) is read from the log."""
     found = attack.catalog()
     ordered = sorted(pending, key=lambda item: (item["hours_left"] is None, item["hours_left"] if item["hours_left"] is not None else 0, item["created_ts"]))
     rows = []
     for number, item in enumerate(ordered):
         entry = None
-        if number < limit:
+        if offset <= number < offset + limit:
             found_entries = store.entries("decision", item["record_ref"], 0, 1)
             entry = found_entries[0] if found_entries else None
-        rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": number < limit})
+        rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": offset <= number < offset + limit})
     return rows
 
 
@@ -362,8 +362,11 @@ def trust_strip(verify: dict, status: dict, lay: dict) -> dict:
         problems.append("The local AI is running but its model is not installed")
     if tripped:
         problems.append("The circuit breaker is full: further automatic quarantines wait for approval")
+    sign_in_off = analyst_auth_off()
     return {
         "problems": problems,
+        "notes": ["Sign-in is switched off: anyone who can open this page can approve and reject. The analyst id is recorded but not verified."] if sign_in_off else [],
+        "auth": {"analyst_actions": "off" if sign_in_off else "token"},
         "audit": {"ok": bool(verify.get("ok")), "entries": status.get("entries"), "first_break": verify.get("first_break")},
         "feeds": {"enabled": bool((lay.get("intel") or {}).get("enabled")), "total": len(feeds), "stale": feeds_late,
                   "oldest_hours": max(ages) if ages else None},
@@ -381,13 +384,16 @@ def decided_view(approvals: dict) -> list[dict]:
     return [{name: item.get(name) for name in fields} for item in answered[:DECIDED_SHOWN]]
 
 
-def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, status: dict, lay: dict, limit: int = QUEUE_SHOWN) -> dict:
+def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, status: dict, lay: dict, limit: int = QUEUE_SHOWN, offset: int = 0) -> dict:
     """One screen for the person on duty, built from what the overview already holds plus the record behind each waiting item."""
-    queue = queue_view(store, approvals["pending"], limit)[:limit]  # the most urgent ones, each with its evidence; the page says how many more wait
+    queue = queue_view(store, approvals["pending"], limit, offset)[offset:offset + limit]  # one page of the waiting items, most urgent first, each with its evidence
     return {
         "trust": trust_strip(verify, status, lay),
         "queue": queue,
         "queue_total": approvals["by_status"].get("pending", len(queue)),
+        "queue_offset": offset,
+        "queue_page": limit,
+        "queue_reachable": min(len(approvals["pending"]), QUEUE_MAX),
         "ttl_hours": approvals["ttl_hours"],
         "decided": decided_view(approvals),
         "automatic": [item for item in actions if item.get("source") == "automatic"][:ACTIONS_SHOWN],
@@ -395,7 +401,7 @@ def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, stat
     }
 
 
-def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN) -> dict:
+def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN, offset: int = 0) -> dict:
     store = get_store()
     status = store.status()
     decisions = recent("decision", store, scan)
@@ -413,7 +419,7 @@ def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN)
         "decisions": decisions_summary(decisions, days),
         "mail": mail_summary(mail, days),
         "approvals": approvals,
-        "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay, queue), {}),
+        "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay, queue, offset), {}),
         "funnel": [{"step": label, "n": kinds.get(kind, 0)} for label, kind in (("proposed", "approval_requested"), ("joined an open item", "approval_merged"), ("decided by a person", "approval_decided"), ("action executed", "action_executed"), ("action released", "action_released"))],
         "feedback": safely(lambda: feedback_summary(feedback, days), {}),
         "mailbox": safely(lambda: mailbox_summary(mailbox, days), {}),
@@ -475,8 +481,8 @@ def dashboard_page():
 
 
 @router.get("/dashboard/api/overview")
-def dashboard_overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN):
-    return overview(min(max(days, 1), 365), min(max(scan, 1), 20000), min(max(queue, 1), QUEUE_MAX))
+def dashboard_overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN, offset: int = 0):
+    return overview(min(max(days, 1), 365), min(max(scan, 1), 20000), min(max(queue, 1), QUEUE_MAX), min(max(offset, 0), QUEUE_MAX))
 
 
 @router.get("/dashboard/api/evaluation")

@@ -18,6 +18,7 @@ from app.audit import (
     FeedbackRequest,
     LookupRequest,
     ReleaseRequest,
+    analyst_auth_off,
     api_token,
     check_token,
     get_store,
@@ -266,6 +267,12 @@ def require_audit_token(request: Request) -> None:
     check_token(request.headers.get(load_audit_config()["auth"]["header"]))
 
 
+def require_analyst_action(request: Request) -> None:
+    """Approve, reject, feedback, release and retry: the token is needed unless ANALYST_AUTH=off. The analyst id is always required."""
+    if not analyst_auth_off():
+        require_audit_token(request)
+
+
 @app.on_event("startup")
 def create_audit_token() -> None:
     """Make sure the token file exists as soon as the API runs, so an administrator can read it."""
@@ -432,12 +439,12 @@ def approvals_get(approval_id: str):
     return get_store().get_approval(approval_id)
 
 
-@app.post("/approvals/{approval_id}/decide", dependencies=[Depends(require_audit_token)])
+@app.post("/approvals/{approval_id}/decide", dependencies=[Depends(require_analyst_action)])
 def approvals_decide(approval_id: str, request: DecideRequest):
     return get_store().decide_approval(approval_id, request.decision, request.analyst, request.note)
 
 
-@app.post("/feedback", dependencies=[Depends(require_audit_token)])
+@app.post("/feedback", dependencies=[Depends(require_analyst_action)])
 def feedback_submit(request: FeedbackRequest):
     return get_store().submit_feedback(request.record_ref, request.verdict, request.analyst, request.note)
 
@@ -452,12 +459,12 @@ def actions_get(action_id: str):
     return get_store().get_action(action_id)
 
 
-@app.post("/actions/{action_id}/retry", dependencies=[Depends(require_audit_token)])
+@app.post("/actions/{action_id}/retry", dependencies=[Depends(require_analyst_action)])
 def actions_retry(action_id: str):
     return get_store().retry_action(action_id)
 
 
-@app.post("/actions/{action_id}/release", dependencies=[Depends(require_audit_token)])
+@app.post("/actions/{action_id}/release", dependencies=[Depends(require_analyst_action)])
 def actions_release(action_id: str, request: ReleaseRequest):
     return get_store().release_action(action_id, request.analyst, request.note)
 

@@ -23,6 +23,9 @@ services:
     environment:
       - SANDBOX_ENABLED=${SANDBOX_ENABLED:-false}
       - SANDBOX_URL=http://sandbox:8090
+      # Phase 24: for now the analyst actions (approve, reject, feedback, release, retry) need no token.
+      # Put ANALYST_AUTH=token in the .env file (or delete the line below) to require the audit token again. Administrative calls always need it.
+      - ANALYST_AUTH=${ANALYST_AUTH:-off}
       # Phase 22: rotate the privacy key and remove expired rows on a schedule (see backend/app/data/retention.json)
       - RETENTION_AUTORUN=${RETENTION_AUTORUN:-true}
     networks:
