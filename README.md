@@ -3,7 +3,7 @@
 A lightweight, cost-aware, adaptive and privacy-preserving security orchestration framework for resource-constrained organizations. Cheap checks run first, AI reasoning is used only on suspicious events, and uncertain events are escalated to deeper analysis. Everything runs locally (n8n, FastAPI, Ollama).
 
 First use case: phishing detection.
-
+Second use case: API detection.
 ## Architecture (target)
 
 ```mermaid
