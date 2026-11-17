@@ -30,6 +30,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
 from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, retention, sandbox, textclf
+from app.apisec.tags import tag_signals
 from app.audit import MAX_LIMIT, analyst_auth_off, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
 from app.intel.paths import intel_enabled
@@ -306,12 +307,20 @@ def evidence_of(entry: dict | None, found: dict | None = None) -> dict | None:
     risky = sorted((item for item in signals if item.get("direction") == "risk"),
                    key=lambda item: (-SEVERITY.get(item.get("severity"), 0), -(item.get("confidence") or 0), item.get("signal", "")))
     target = export.get("target") or {}
-    try:  # one damaged record must not take the whole queue down
-        tagged = attack.tag_entry(entry, found)
-    except (KeyError, TypeError, ValueError):
-        tagged = None
-    techniques = [{"id": tag["technique"], "name": tag["name"], "status": tag["status"]} for tag in (tagged[0]["tags"] if tagged else [])]
+    owasp = []
+    if target.get("kind") == "client":  # an API client: OWASP API Top 10 and ATT&CK from the API tag table
+        tags = tag_signals([item["signal"] for item in risky])
+        owasp = tags["owasp"]
+        techniques = [{"id": item["id"], "name": item["name"], "status": "mapped"} for item in tags["attack"]]
+    else:
+        try:  # one damaged record must not take the whole queue down
+            tagged = attack.tag_entry(entry, found)
+        except (KeyError, TypeError, ValueError):
+            tagged = None
+        techniques = [{"id": tag["technique"], "name": tag["name"], "status": tag["status"]} for tag in (tagged[0]["tags"] if tagged else [])]
     return {
+        "kind": target.get("kind"),
+        "owasp": owasp[:3],
         "risk": export.get("combined_risk"),
         "uncertainty": export.get("data_uncertainty"),
         "recommended": export.get("recommended_action"),

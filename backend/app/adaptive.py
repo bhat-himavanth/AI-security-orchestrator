@@ -25,7 +25,7 @@ from app.decision import OPERATORS, Decision, decide_baseline, matches
 from app.fusion import FusedEvidence, fuse
 from app.runner import run_modules
 from app.schemas import ModuleResult, SecurityEvent
-from app.security_modules.registry import REGISTRY
+from app.security_modules.registry import registry_for
 from app.security_modules.utils import load_data
 
 ROUTING_VERSION = "1.0"
@@ -93,6 +93,9 @@ def stats_report() -> dict:
     return report
 
 
+ROUTING_FILES = {"url": "routing.json", "api": "api_routing.json"}
+
+
 def validate_routing(config: dict) -> None:
     """Fail loudly on a broken routing file instead of routing wrongly."""
     Mode(config["mode"])
@@ -100,8 +103,14 @@ def validate_routing(config: dict) -> None:
         if not isinstance(config[key], (int, float)) or config[key] <= 0:
             raise ValueError(f"{key} must be a positive number")
     rules = config["rules"]
-    if not rules or rules[-1]["when"] != {} or rules[-1]["path"] != "ai":
-        raise ValueError("the last routing rule must have an empty 'when' and send the event to the AI")
+    if config.get("ai_layer", True):
+        if not rules or rules[-1]["when"] != {} or rules[-1]["path"] != "ai":
+            raise ValueError("the last routing rule must have an empty 'when' and send the event to the AI")
+    else:  # no AI for this kind of event yet: the rules always decide
+        if not rules or rules[-1]["when"] != {}:
+            raise ValueError("the last routing rule must have an empty 'when'")
+        if any(rule["path"] != "rules" for rule in rules):
+            raise ValueError("without an AI layer every routing rule must use the path 'rules'")
     seen = set()
     for rule in rules:
         if rule["id"] in seen:
@@ -126,6 +135,8 @@ def pick_route(baseline: Decision, fused: FusedEvidence, config: dict) -> dict:
 
 def _route(mode: Mode, baseline: Decision, fused: FusedEvidence, config: dict) -> tuple[str, str, str]:
     """Returns (route id, why, path)."""
+    if mode == Mode.AI_ALWAYS and not config.get("ai_layer", True):
+        return "mode_ai_always_no_ai_layer", "Mode ai_always, but this kind of event has no AI layer yet: the rules decide.", "rules"
     if mode == Mode.BASELINE_ONLY:
         return "mode_baseline_only", "Mode baseline_only: the rules always decide.", "rules"
     if mode == Mode.AI_ALWAYS:
@@ -135,7 +146,7 @@ def _route(mode: Mode, baseline: Decision, fused: FusedEvidence, config: dict) -
 
 
 def _decide(fused, mode, config, ai_client, deepen) -> tuple[AdaptiveOutcome, FusedEvidence]:
-    config = config or load_data("routing.json")
+    config = config or load_data(ROUTING_FILES[fused.domain])
     validate_routing(config)
     mode = Mode(mode or config["mode"])
     started = time.perf_counter()
@@ -193,13 +204,14 @@ def decide_adaptive(fused: FusedEvidence, mode=None, config: dict | None = None,
 def analyze_adaptive(event: SecurityEvent, mode=None, config: dict | None = None, ai_client=None) -> tuple[list[ModuleResult], FusedEvidence, AdaptiveOutcome]:
     """Run the cheap modules, then let the router decide what else the event needs."""
     started = time.perf_counter()
-    cheap = [name for name, module in REGISTRY.items() if module.cost == "cheap"]
+    registry = registry_for(event.event_type)
+    cheap = [name for name, module in registry.items() if module.cost == "cheap"]
     results = run_modules(event, cheap)
     fused = fuse(event.event_id, results)
     cheap_ms = _ms(started)
 
     def deepen():
-        deep = [name for name, module in REGISTRY.items() if module.cost != "cheap"]
+        deep = [name for name, module in registry.items() if module.cost != "cheap"]
         if not deep:
             return None
         results.extend(run_modules(event, deep, parallel=True))

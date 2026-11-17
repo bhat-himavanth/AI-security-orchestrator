@@ -1,0 +1,54 @@
+{
+  "enabled": true,
+  "note": "Heuristic interaction rules for API clients (Phase 25), not literature-derived. Switch 'enabled' to false to measure their effect.",
+  "rules": [
+    {
+      "id": "data_leaving_after_enumeration",
+      "require": [["api.id_enumeration", "api.foreign_object"], ["api.personal_data_volume"]],
+      "risk": 0.6,
+      "why": "Objects were walked and personal data came back: object-level authorization is probably failing now."
+    },
+    {
+      "id": "automated_attack_scanner",
+      "require": [["api.sql_injection", "api.script_injection", "api.path_traversal", "api.command_injection", "api.jndi_lookup"], ["api.not_found_storm", "api.endpoint_sweep", "api.unlisted_endpoint"]],
+      "risk": 0.6,
+      "why": "Injection attempts together with probing of many paths: an automated attack scanner."
+    },
+    {
+      "id": "injection_answered_by_database",
+      "require": [["api.sql_injection"], ["api.database_error"]],
+      "risk": 0.6,
+      "why": "SQL injection attempts and database errors in the answers: the injection probably reaches the database."
+    },
+    {
+      "id": "credential_stuffing",
+      "require": [["api.many_accounts"], ["api.login_failures"]],
+      "risk": 0.5,
+      "why": "Many accounts tried from one client and most logins failed: credential stuffing."
+    },
+    {
+      "id": "stuffing_then_takeover",
+      "require": [["api.many_accounts", "api.login_failures"], ["api.account_spread"]],
+      "risk": 0.5,
+      "why": "Many accounts tried, and an account is now used from many addresses: credential stuffing that succeeded."
+    },
+    {
+      "id": "privilege_escalation_attempt",
+      "require": [["api.privileged_field_write", "api.role_mismatch"], ["api.unsigned_token", "api.token_claims", "api.expired_token_accepted"]],
+      "risk": 0.5,
+      "why": "A forged or stale token together with privileged writes or calls: an attempt to gain rights."
+    },
+    {
+      "id": "object_probing",
+      "require": [["api.id_enumeration"], ["api.object_denials"]],
+      "risk": 0.4,
+      "why": "Object ids walked while most are refused: someone is probing for objects they do not own."
+    },
+    {
+      "id": "stolen_token_in_use",
+      "require": [["api.token_shared"], ["api.account_spread"]],
+      "risk": 0.4,
+      "why": "One token and one account seen from many addresses: the token was probably stolen."
+    }
+  ]
+}

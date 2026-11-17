@@ -65,3 +65,4 @@ n8n runs at http://localhost:5678. Import the workflow from `workflows/`.
 ## Docs
 
 See [docs/phase-0-1-documentation.md](docs/phase-0-1-documentation.md).
+- Phase 25: API module, the second use case ([docs/phase-25-documentation.md](docs/phase-25-documentation.md))

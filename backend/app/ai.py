@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.decision import Action, AttackType, Decision, RiskLevel, decide_baseline
+from app.decision import LINK_ATTACK_TYPES, Action, AttackType, Decision, RiskLevel, decide_baseline
 from app.fusion import FusedEvidence
 from app.intel.paths import DATA_DIR
 from app.security_modules.registry import REGISTRY
@@ -80,7 +80,7 @@ VERDICT_SCHEMA = {
     "properties": {
         "reason": {"type": "string"},
         "risk": {"type": "string", "enum": [item.value for item in RiskLevel]},
-        "attack_type": {"type": "string", "enum": [item.value for item in AttackType]},
+        "attack_type": {"type": "string", "enum": LINK_ATTACK_TYPES},
         "recommended_action": {"type": "string", "enum": [item.value for item in Action]},
         "confidence": {"type": "number"},
         "requires_more_analysis": {"type": "boolean"},

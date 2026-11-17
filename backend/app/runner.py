@@ -2,11 +2,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from app.schemas import ModuleResult, SecurityEvent
-from app.security_modules.registry import REGISTRY
+from app.security_modules.registry import find_module, registry_for
 
 
 def _run_one(event: SecurityEvent, name: str) -> ModuleResult:
-    module = REGISTRY[name]
+    module = find_module(name)
     started = time.perf_counter()
 
     try:
@@ -30,12 +30,12 @@ def _run_one(event: SecurityEvent, name: str) -> ModuleResult:
 
 
 def run_modules(event: SecurityEvent, names: list[str] | None = None, parallel: bool = False) -> list[ModuleResult]:
-    """Run the named modules (or all of them) and never let one failure stop the rest.
+    """Run the named modules (or all the modules for this kind of event) and never let one failure stop the rest.
 
     Results come back in the order of `names`, also when the modules run in parallel.
     Parallel runs pay off for slow modules (network calls); the cheap ones finish in milliseconds.
     """
-    selected = names if names is not None else list(REGISTRY)
+    selected = names if names is not None else list(registry_for(event.event_type))
     if parallel and len(selected) > 1:
         with ThreadPoolExecutor(max_workers=len(selected)) as pool:
             return list(pool.map(lambda name: _run_one(event, name), selected))

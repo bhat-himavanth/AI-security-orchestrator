@@ -120,9 +120,9 @@ class Evidence(BaseModel):
 
     @model_validator(mode="after")
     def matches_signal_catalog(self):
-        from app.signals import SIGNALS  # imported here to avoid a circular import
+        from app.signals import ALL_SIGNALS  # imported here to avoid a circular import
 
-        signal = SIGNALS.get(self.signal)
+        signal = ALL_SIGNALS.get(self.signal)
         if signal is None:
             raise ValueError(f"unknown signal '{self.signal}'")
         if signal.module not in ("any", self.module):

@@ -13,9 +13,9 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas import SCHEMA_VERSION, SEVERITY_RANK, Direction, Evidence, ModuleResult, Severity
-from app.security_modules.registry import REGISTRY
+from app.security_modules.registry import API_REGISTRY, REGISTRY
 from app.security_modules.utils import load_data
-from app.signals import SIGNALS
+from app.signals import ALL_SIGNALS
 
 FUSION_VERSION = "1.1"
 EVENT_ID_PATTERN = r"^[A-Za-z0-9._:-]{1,64}$"  # same rule as SecurityEvent.event_id
@@ -27,6 +27,19 @@ MODULE_FEATURES = {
     "typosquatting": "impersonation_risk",
     "reputation": "reputation_risk",
 }
+API_MODULE_FEATURES = {
+    "api_request": "request_risk",
+    "api_behaviour": "behaviour_risk",
+    "api_auth": "auth_risk",
+    "api_response": "response_risk",
+}
+# Each kind of event has its own modules and its own correlation rules; everything after fusion is shared.
+CORRELATION_FILES = {"url": "correlation.json", "api": "api_correlation.json"}
+
+
+def domain_of_results(results: list[ModuleResult]) -> str:
+    """'api' when every result comes from an API module, else 'url' (the link checks)."""
+    return "api" if results and all(result.module in API_REGISTRY for result in results) else "url"
 
 
 class ModuleSummary(BaseModel):
@@ -88,6 +101,7 @@ class Scores(BaseModel):
 class FusedEvidence(BaseModel):
     fusion_version: str = FUSION_VERSION
     schema_version: str = SCHEMA_VERSION
+    domain: str = "url"  # "url" for links (phishing), "api" for API traffic
     method: str
     event_id: str
     scores: Scores
@@ -142,9 +156,9 @@ def validate_correlation(config: dict) -> None:
             raise ValueError(f"rule '{rule['id']}': every requirement group needs at least one signal")
         for group in rule["require"]:
             for signal in group:
-                if signal not in SIGNALS:
+                if signal not in ALL_SIGNALS:
                     raise ValueError(f"rule '{rule['id']}': unknown signal '{signal}'")
-                if SIGNALS[signal].direction != Direction.RISK:
+                if ALL_SIGNALS[signal].direction != Direction.RISK:
                     raise ValueError(f"rule '{rule['id']}': '{signal}' is not a risk signal")
         if not 0.0 < rule["risk"] <= 1.0:
             raise ValueError(f"rule '{rule['id']}': risk must be above 0 and at most 1")
@@ -217,17 +231,19 @@ def _score(by_module: dict[str, list[Evidence]], weights: dict, method: str, rul
 
 def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None, correlation: dict | None = None) -> FusedEvidence:
     config = config or load_data("fusion.json")
-    rules = correlation if correlation is not None else load_data("correlation.json")
+    domain = domain_of_results(results)
+    rules = correlation if correlation is not None else load_data(CORRELATION_FILES[domain])
     validate_correlation(rules)
     method = config["method"]
     weights = config["severity_weight"]
     results = sorted(results, key=lambda result: result.module)
+    registry = API_REGISTRY if domain == "api" else REGISTRY
 
     items = [item for result in results if result.status == "ok" for item in result.evidence]
     by_module = {result.module: result.evidence for result in results if result.status == "ok"}
 
     # coverage: the cheap stage is expected to run every cheap module
-    expected = sorted(name for name, module in REGISTRY.items() if module.cost == "cheap")
+    expected = sorted(name for name, module in registry.items() if module.cost == "cheap")
     ok = sorted(result.module for result in results if result.status == "ok")
     failed = sorted(result.module for result in results if result.status != "ok")
     missing = sorted(name for name in expected if name not in {result.module for result in results})
@@ -281,24 +297,20 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None,
     uncertainty_parts += [settings["conflict"]] * min(len(conflicts), 2)
     uncertainty = combine(uncertainty_parts, "noisy_or")
 
-    reputation = _first_data(by_module.get("reputation", []), "reputation") or "unavailable"
-    brand = next((i for i in by_module.get("typosquatting", []) if i.signal == "brand.impersonation"), None)
-    features = {
-        "url_risk": 0.0, "domain_risk": 0.0, "impersonation_risk": 0.0, "reputation_risk": 0.0,
-        "combined_risk": round(combined, 3),
-        "correlation_risk": round(correlation_risk, 3),
-        "reputation": reputation,
-        "domain_age_days": _first_data(by_module.get("domain_analyzer", []), "domain_age_days"),
-        "suspicious_tld": "domain.suspicious_tld" in risk_signals,
-        "impersonated_brand": brand.evidence.get("reference") if brand else None,
-        "impersonation_technique": brand.evidence.get("technique") if brand else None,
-        "impersonation_similarity": brand.evidence.get("similarity") if brand else None,
-        "threat_feeds_stale": "rep.feeds_stale" in gap_signals,
-    }
-    for module_name, feature in MODULE_FEATURES.items():
-        features[feature] = round(module_scores.get(module_name, 0.0), 3)
+    if domain == "api":
+        features = {name: round(module_scores.get(module_name, 0.0), 3) for module_name, name in API_MODULE_FEATURES.items()}
+        features.update({
+            "combined_risk": round(combined, 3),
+            "correlation_risk": round(correlation_risk, 3),
+            "known_bad_source": "api.known_bad_source" in risk_signals,
+            "allowlisted": "api.allowlisted_client" in benign_signals,
+            "requests": _first_data(by_module.get("api_behaviour", []), "requests"),
+        })
+    else:
+        features = _link_features(by_module, risk_signals, gap_signals, module_scores, combined, correlation_risk)
 
     return FusedEvidence(
+        domain=domain,
         method=method,
         event_id=event_id,
         scores=Scores(combined_risk=round(combined, 3), data_uncertainty=round(uncertainty, 3)),
@@ -323,3 +335,24 @@ def fuse(event_id: str, results: list[ModuleResult], config: dict | None = None,
             for i in items
         ],
     )
+
+
+def _link_features(by_module, risk_signals, gap_signals, module_scores, combined, correlation_risk) -> dict:
+    """The named features of a link event, as the rules, the AI and the aggregator have always read them."""
+    reputation = _first_data(by_module.get("reputation", []), "reputation") or "unavailable"
+    brand = next((i for i in by_module.get("typosquatting", []) if i.signal == "brand.impersonation"), None)
+    features = {
+        "url_risk": 0.0, "domain_risk": 0.0, "impersonation_risk": 0.0, "reputation_risk": 0.0,
+        "combined_risk": round(combined, 3),
+        "correlation_risk": round(correlation_risk, 3),
+        "reputation": reputation,
+        "domain_age_days": _first_data(by_module.get("domain_analyzer", []), "domain_age_days"),
+        "suspicious_tld": "domain.suspicious_tld" in risk_signals,
+        "impersonated_brand": brand.evidence.get("reference") if brand else None,
+        "impersonation_technique": brand.evidence.get("technique") if brand else None,
+        "impersonation_similarity": brand.evidence.get("similarity") if brand else None,
+        "threat_feeds_stale": "rep.feeds_stale" in gap_signals,
+    }
+    for module_name, feature in MODULE_FEATURES.items():
+        features[feature] = round(module_scores.get(module_name, 0.0), 3)
+    return features

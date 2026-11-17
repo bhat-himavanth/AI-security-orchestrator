@@ -1,0 +1,64 @@
+{
+  "version": "1.0",
+  "note": "Rules for API clients (Phase 25), read in order; the first that holds decides. QUARANTINE on an API means: rate-limit the client; BLOCK means: refuse the client. Thresholds are heuristics, not tuned on data: Phase 26 measures them.",
+  "uncertainty_penalty": 0.5,
+  "escalation_uncertainty": 0.25,
+  "rules": [
+    {
+      "id": "known_malicious",
+      "when": {"features.known_bad_source": {"eq": true}},
+      "risk": "CRITICAL", "action": "BLOCK", "attack_type": "KNOWN_THREAT",
+      "confidence": 0.95, "penalize": false, "more_analysis": false,
+      "why": "The client address is on a blocklist."
+    },
+    {
+      "id": "api_checks_failed",
+      "when": {"coverage.failed": {"ne": []}},
+      "risk": "MEDIUM", "action": "ALERT", "attack_type": "UNKNOWN",
+      "confidence": 0.5, "penalize": false, "more_analysis": false,
+      "why": "An API check failed, so this client could not be judged fully. Raised as an alert."
+    },
+    {
+      "id": "api_allowlisted_but_risky",
+      "when": {"features.allowlisted": {"eq": true}, "scores.combined_risk": {"gte": 0.5}},
+      "risk": "MEDIUM", "action": "REVIEW", "attack_type": "API_ATTACK",
+      "confidence": 0.6, "more_analysis": true,
+      "why": "An allowlisted client behaves like an attacker. A person decides."
+    },
+    {
+      "id": "api_critical",
+      "when": {"max_severity": {"eq": "CRITICAL"}},
+      "risk": "CRITICAL", "action": "QUARANTINE", "attack_type": "API_ATTACK",
+      "confidence": 0.9, "more_analysis": "if_uncertain",
+      "why": "A critical API attack sign was seen."
+    },
+    {
+      "id": "api_strong",
+      "when": {"scores.combined_risk": {"gte": 0.85}},
+      "risk": "HIGH", "action": "QUARANTINE", "attack_type": "API_ATTACK",
+      "confidence": 0.85, "more_analysis": "if_uncertain",
+      "why": "Several strong API attack signs agree."
+    },
+    {
+      "id": "api_moderate",
+      "when": {"scores.combined_risk": {"gte": 0.5}},
+      "risk": "MEDIUM", "action": "REVIEW", "attack_type": "API_ATTACK",
+      "confidence": 0.65, "more_analysis": true,
+      "why": "One clear API attack sign, or a few weaker ones. A person decides."
+    },
+    {
+      "id": "api_weak",
+      "when": {"scores.combined_risk": {"gte": 0.2}},
+      "risk": "LOW", "action": "ALERT", "attack_type": "UNKNOWN",
+      "confidence": 0.5, "more_analysis": false,
+      "why": "Weak API risk signs. Raised as an alert only."
+    },
+    {
+      "id": "api_clean",
+      "when": {},
+      "risk": "LOW", "action": "ALLOW", "attack_type": "NONE",
+      "confidence": 0.8, "more_analysis": false,
+      "why": "No meaningful API risk was found."
+    }
+  ]
+}

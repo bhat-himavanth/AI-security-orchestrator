@@ -6,7 +6,9 @@
       "rep.unknown": 0.3,
       "domain.age_unavailable": 0.2,
       "rep.feeds_stale": 0.2,
-      "event.no_url": 0.6
+      "event.no_url": 0.6,
+      "api.no_inventory": 0.2,
+      "api.no_response_data": 0.05
     },
     "default_gap": 0.1,
     "module_failed": 0.3,

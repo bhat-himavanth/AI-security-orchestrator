@@ -50,8 +50,9 @@ GENESIS_HASH = "0" * 64
 MAX_LIMIT = 200
 ANALYST_PATTERN = r"^[a-z0-9_.\-]{1,32}$"
 RECORD_PATTERN = r"^ev_[0-9a-f]{12,32}$"
-TARGET_PATTERN = r"^(dm|ip)_[0-9a-f]{12,32}$"
-APPROVAL_STATUS = {"approve": "approved", "reject": "rejected", "phishing": "resolved", "benign": "resolved"}
+TARGET_PATTERN = r"^(dm|ip|cl)_[0-9a-f]{12,32}$"
+APPROVAL_STATUS = {"approve": "approved", "reject": "rejected", "phishing": "resolved", "malicious": "resolved", "benign": "resolved"}
+API_TARGET_PREFIX = "cl_"  # an API client (Phase 25): its grey cases are answered malicious or benign, not phishing
 ACTION_STATUS = {"action_planned": "planned", "action_executed": "executed", "action_failed": "failed", "action_released": "released"}
 APPROVAL_KINDS = {"approval_requested": "pending", "approval_expired": "expired"}
 TERMINAL_APPROVALS = {"approved", "rejected", "resolved", "expired"}
@@ -86,8 +87,8 @@ def validate_audit(config: dict) -> None:
     if not isinstance(ttl, int) or isinstance(ttl, bool) or ttl < 1:
         raise ValueError("audit.json: approvals.ttl_hours must be a whole number of at least 1")
     decisions = config["approvals"].get("decisions", {})
-    if set(decisions) != {"approval", "analyst_review"} or any(not value or set(value) - set(APPROVAL_STATUS) for value in decisions.values()):
-        raise ValueError("audit.json: approvals.decisions needs 'approval' and 'analyst_review', each with known decisions")
+    if set(decisions) - {"analyst_review_api"} != {"approval", "analyst_review"} or any(not value or set(value) - set(APPROVAL_STATUS) for value in decisions.values()):
+        raise ValueError("audit.json: approvals.decisions needs 'approval' and 'analyst_review' (and may have 'analyst_review_api'), each with known decisions")
     cache = config["cache"]
     if cache.get("mode") != "annotate":
         raise ValueError("audit.json: cache.mode must be 'annotate' (the cache never changes a decision)")
@@ -167,14 +168,14 @@ def check_token(given: str | None) -> None:
 # ---------------------------------------------------------------------------------------------
 
 class DecideRequest(BaseModel):
-    decision: Literal["approve", "reject", "phishing", "benign"]
+    decision: Literal["approve", "reject", "phishing", "malicious", "benign"]
     analyst: str = Field(pattern=ANALYST_PATTERN)
     note: str | None = None
 
 
 class FeedbackRequest(BaseModel):
     record_ref: str = Field(pattern=RECORD_PATTERN)
-    verdict: Literal["phishing", "benign"]
+    verdict: Literal["phishing", "malicious", "benign"]
     analyst: str = Field(pattern=ANALYST_PATTERN)
     note: str | None = None
 
@@ -433,6 +434,12 @@ class AuditStore:
             seq, digest = self._append(conn, "mail_verdict", payload["message_ref"], payload)
         return {"seq": seq, "hash": digest}
 
+    def record_api_batch(self, payload: dict) -> dict:
+        """One entry per batch of API requests: how many requests and clients, and how they were decided. No address, path or token."""
+        with self._tx() as conn:
+            seq, digest = self._append(conn, "api_batch", payload["batch_ref"], payload)
+        return {"seq": seq, "hash": digest}
+
     def record_mailbox_action(self, message_ref: str, verdict: str, action: str, done: bool) -> dict:
         """What the mailbox poller did to a message (a move or a flag), so that the log shows it."""
         with self._tx() as conn:
@@ -552,8 +559,9 @@ class AuditStore:
                 raise AuditError(404, "unknown approval")
             if row["status"] != "pending":
                 raise AuditError(409, f"this approval is already {row['status']}")
-            if decision not in self.config["approvals"]["decisions"][row["queue"]]:
-                raise AuditError(422, f"for the {row['queue']} queue the decision must be one of {self.config['approvals']['decisions'][row['queue']]}")
+            allowed = self._decisions(row["queue"], row["target_ref"])
+            if decision not in allowed:
+                raise AuditError(422, f"for the {row['queue']} queue the decision must be one of {allowed}")
             conn.execute("UPDATE approvals SET status=?, decided_ts=?, decided_by=?, decision=?, note=? WHERE id=?",
                          (APPROVAL_STATUS[decision], self._now(), analyst, decision, note_text, approval_id))
             self._append(conn, "approval_decided", row["record_ref"],
@@ -586,12 +594,21 @@ class AuditStore:
             conn.execute("UPDATE verdicts SET analyst_verdict=?, analyst_ts=? WHERE target_ref=?", (verdict, now, target))
         self._append(conn, "feedback", record_ref, {"target_ref": target, "verdict": verdict, "analyst": analyst, "note": note, "via": via})
 
+    def _decisions(self, queue: str, target_ref: str | None) -> list[str]:
+        """The answers a queue takes. Grey cases of an API client are malicious or benign; those of a link phishing or benign."""
+        if queue == "analyst_review" and (target_ref or "").startswith(API_TARGET_PREFIX):
+            return self.config["approvals"]["decisions"].get("analyst_review_api", ["malicious", "benign"])
+        return self.config["approvals"]["decisions"][queue]
+
     def submit_feedback(self, record_ref: str, verdict: str, analyst: str, note: str | None = None) -> dict:
         note_text = self._note(note)
         with self._tx() as conn:
             row = conn.execute("SELECT target_ref FROM records WHERE record_ref = ? ORDER BY seq DESC LIMIT 1", (record_ref,)).fetchone()
             if row is None:
                 raise AuditError(404, "no stored record has this reference")
+            allowed = self._decisions("analyst_review", row["target_ref"])
+            if verdict not in allowed:
+                raise AuditError(422, f"for this record the verdict must be one of {allowed}")
             self._store_feedback(conn, record_ref, row["target_ref"], verdict, analyst, note_text, "feedback")
             target = row["target_ref"]
         return {"record_ref": record_ref, "target_ref": target, "verdict": verdict, "analyst": analyst}

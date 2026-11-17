@@ -5,7 +5,8 @@
     "ttl_hours": 72,
     "decisions": {
       "approval": ["approve", "reject"],
-      "analyst_review": ["phishing", "benign"]
+      "analyst_review": ["phishing", "benign"],
+      "analyst_review_api": ["malicious", "benign"]
     }
   },
   "dedup": {"enabled": true},

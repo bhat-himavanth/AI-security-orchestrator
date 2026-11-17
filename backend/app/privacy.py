@@ -278,7 +278,7 @@ def message_reference(plain_ref: str, info: KeyInfo | None = None) -> str:
 def pseudonym(kind: str, value: str, info: KeyInfo, config: dict | None = None) -> str:
     """A keyed hash of one identifier. The same value gives the same reference under the same key."""
     length = (config or load_config())["hash"]["length_hex"]
-    prefix = {"event": "ev", "domain": "dm", "ip": "ip"}[kind]
+    prefix = {"event": "ev", "domain": "dm", "ip": "ip", "client": "cl", "account": "au", "token": "tk", "object": "ob"}[kind]
     digest = hmac.new(info.key, f"{kind}\x1f{value}".encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{prefix}_{digest[:length]}"
 
@@ -288,7 +288,7 @@ def pseudonym(kind: str, value: str, info: KeyInfo, config: dict | None = None) 
 # ---------------------------------------------------------------------------------------------
 
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_.]{1,64}$")]
-Ref = Annotated[str, StringConstraints(pattern=r"^(ev|dm|ip)_[0-9a-f]{12,32}$")]
+Ref = Annotated[str, StringConstraints(pattern=r"^(ev|dm|ip|cl)_[0-9a-f]{12,32}$")]
 Suffix = Annotated[str, StringConstraints(pattern=r"^[a-z0-9.\-]{1,24}$")]
 KeyId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}$")]
 Day = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
@@ -299,7 +299,7 @@ class Strict(BaseModel):
 
 
 class ExportTarget(Strict):
-    kind: Literal["domain", "ip", "unknown"]
+    kind: Literal["domain", "ip", "client", "unknown"]  # "client": the sender of API requests (Phase 25)
     ref: Ref | None
     suffix: Suffix | None
     age_bucket: Slug
@@ -309,7 +309,7 @@ class ExportTarget(Strict):
 
     @model_validator(mode="after")
     def _ref_matches_kind(self):
-        expected = {"domain": "dm_", "ip": "ip_"}.get(self.kind)
+        expected = {"domain": "dm_", "ip": "ip_", "client": "cl_"}.get(self.kind)
         if expected is None and self.ref is not None:
             raise ValueError("an unknown target has no reference")
         if expected is not None and (self.ref is None or not self.ref.startswith(expected)):
@@ -381,6 +381,12 @@ def _slug(value: Any) -> str | None:
 
 
 def _target(event: SecurityEvent, fused: FusedEvidence, info: KeyInfo, config: dict) -> ExportTarget:
+    if fused.domain == "api":  # an API client: its address or token id becomes a keyed hash, nothing else is kept
+        client = event.payload.get("client")
+        if not isinstance(client, str) or not client.strip():
+            return ExportTarget(kind="unknown", ref=None, suffix=None, age_bucket="unknown", has_userinfo=False, brand=None, technique=None)
+        return ExportTarget(kind="client", ref=pseudonym("client", client.strip(), info, config), suffix=None,
+                            age_bucket="unknown", has_userinfo=False, brand=None, technique=None)
     url = event.payload.get("url")
     parsed = parse_url(url) if isinstance(url, str) and url.strip() else None
     brand = fused.features.get("impersonated_brand")

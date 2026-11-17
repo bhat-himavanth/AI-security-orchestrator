@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "note": "Routing of API clients (Phase 25). There is no AI layer for API events yet (planned for Phase 27), so the rules always decide; grey cases reach a person through the policy (REVIEW goes to the analyst_review queue).",
+  "mode": "adaptive",
+  "ai_layer": false,
+  "ai_queue_timeout_seconds": 5,
+  "assumed_ai_ms": 30000,
+  "rules": [
+    {
+      "id": "api_known_threat",
+      "when": {"baseline.rules_fired": {"contains": "known_malicious"}},
+      "path": "rules",
+      "why": "The client is on a blocklist. The rules are certain."
+    },
+    {
+      "id": "api_clearly_clean",
+      "when": {"baseline.recommended_action": {"eq": "ALLOW"}, "fused.scores.combined_risk": {"lt": 0.2}},
+      "path": "rules",
+      "why": "No meaningful risk was found."
+    },
+    {
+      "id": "api_rules_decide",
+      "when": {},
+      "path": "rules",
+      "why": "API events have no AI layer yet (Phase 27): the rules decide, and unclear cases go to an analyst."
+    }
+  ]
+}

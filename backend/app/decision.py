@@ -38,6 +38,11 @@ class AttackType(str, Enum):
     PHISHING = "PHISHING"
     KNOWN_THREAT = "KNOWN_THREAT"
     UNKNOWN = "UNKNOWN"
+    API_ATTACK = "API_ATTACK"  # Phase 25: set by the API rules only; the link AI is never offered it
+
+
+LINK_ATTACK_TYPES = [item.value for item in AttackType if item != AttackType.API_ATTACK]
+RULE_FILES = {"url": "rules.json", "api": "api_rules.json"}
 
 
 class Decision(BaseModel):
@@ -122,7 +127,7 @@ def validate_rules(rules: dict) -> None:
 
 
 def decide_baseline(fused: FusedEvidence, rules: dict | None = None) -> Decision:
-    rules = rules or load_data("rules.json")
+    rules = rules or load_data(RULE_FILES[fused.domain])
     validate_rules(rules)
 
     data = fused.model_dump(mode="json")

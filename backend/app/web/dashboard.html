@@ -173,7 +173,7 @@ const clear = node => { while (node.firstChild) node.removeChild(node.firstChild
 const fmt = n => (n === null || n === undefined) ? "-" : Number(n).toLocaleString();
 const pct = (v, d = 1) => (v === null || v === undefined) ? "-" : (v * 100).toFixed(d) + "%";
 const short = (text, n = 12) => text ? String(text).slice(0, n) : "-";
-const TONES = { approved: "var(--ok)", rejected: "var(--bad)", resolved: "var(--accent)", expired: "var(--OTHER)", pending: "var(--warn)", benign: "var(--ALLOW)", phishing: "var(--QUARANTINE)", done: "var(--ok)", "not done": "var(--bad)", executed: "var(--ok)", released: "var(--accent)", failed: "var(--bad)", planned: "var(--warn)", automatic: "var(--ok)", pending_approval: "var(--warn)", flag: "var(--accent)", move: "var(--warn)" };
+const TONES = { approved: "var(--ok)", rejected: "var(--bad)", resolved: "var(--accent)", expired: "var(--OTHER)", pending: "var(--warn)", benign: "var(--ALLOW)", phishing: "var(--QUARANTINE)", malicious: "var(--QUARANTINE)", done: "var(--ok)", "not done": "var(--bad)", executed: "var(--ok)", released: "var(--accent)", failed: "var(--bad)", planned: "var(--warn)", automatic: "var(--ok)", pending_approval: "var(--warn)", flag: "var(--accent)", move: "var(--warn)" };
 const color = name => VERDICTS.includes(name) ? `var(--${name})` : (TONES[name] || "var(--OTHER)");
 const badge = verdict => h("span", { class: "badge " + (VERDICTS.includes(verdict) ? verdict : "") }, verdict || "-");
 const dot = (kind, text) => h("span", {}, h("span", { class: "dot " + kind }), text);
@@ -340,6 +340,9 @@ function render() {
 const SIGNALS_UP_FRONT = 3, RECENT_SHOWN = 5, PAGE = 25;
 const AGE_TEXT = { lt_7d: "under 7 days old", lt_30d: "7 to 30 days old", lt_365d: "30 days to a year old", gte_365d: "over a year old", unknown: "age unknown" };
 const words = slug => slug ? String(slug).replace(/_/g, " ") : "";
+const isApi = item => String(item.target_ref || "").startsWith("cl_");  // an API client (Phase 25); else a link
+const reviewChoices = item => isApi(item) ? [["malicious", "Malicious", "danger"], ["benign", "Benign", ""]] : [["phishing", "Phishing", "danger"], ["benign", "Benign", ""]];
+const API_ACTION = { QUARANTINE: "rate-limit the client", BLOCK: "block the client", ALERT: "alert only", REVIEW: "a person looks" };
 const twoDigits = v => (v === null || v === undefined || isNaN(Number(v))) ? "-" : Number(v).toFixed(2);
 function remembered(key) {
   return { open: state.open.has(key) ? true : null, ontoggle: event => { if (event.target.open) state.open.add(key); else state.open.delete(key); } };
@@ -347,7 +350,7 @@ function remembered(key) {
 function whyCell(item) {
   const e = item.evidence;
   if (!e) return h("span", { class: "muted" }, item.evidence_read ? "The record behind this item is no longer in the log." : "Evidence is read for the items that expire first.");
-  const about = [e.brand ? `imitates ${e.brand}` + (e.technique ? ` (${words(e.technique)})` : "") : null, e.age && e.age !== "unknown" ? `domain ${AGE_TEXT[e.age] || e.age}` : null, e.suffix ? `ending .${e.suffix}` : null, e.userinfo ? "a user name sits before the host" : null].filter(Boolean);
+  const about = e.kind === "client" ? ["an API client"] : [e.brand ? `imitates ${e.brand}` + (e.technique ? ` (${words(e.technique)})` : "") : null, e.age && e.age !== "unknown" ? `domain ${AGE_TEXT[e.age] || e.age}` : null, e.suffix ? `ending .${e.suffix}` : null, e.userinfo ? "a user name sits before the host" : null].filter(Boolean);
   const first = e.signals.slice(0, SIGNALS_UP_FRONT), rest = e.signals.slice(SIGNALS_UP_FRONT), unseen = rest.length + e.more_signals;
   const extra = [
     h("div", { class: "muted" }, `uncertainty ${twoDigits(e.uncertainty)}, decided by ${words(e.decided_by)}`),
@@ -356,8 +359,9 @@ function whyCell(item) {
     e.against.length ? h("div", {}, h("span", { class: "muted" }, "argue against: "), e.against.map(name => h("span", { class: "chip benign" }, name))) : null,
     e.correlations.length ? h("div", { class: "muted" }, "together: " + e.correlations.map(words).join(", ")) : null,
     e.attack.length ? h("div", {}, e.attack.map(t => h("span", { class: "chip", title: `${t.name} (${t.status})` }, t.id))) : null].filter(Boolean);
+  const owasp = (e.owasp || []).map(t => h("span", { class: "chip", title: t.name }, "OWASP " + t.id));
   return h("div", {},
-    h("div", {}, h("b", {}, "Risk " + twoDigits(e.risk)), about.length ? " - " + about.join(", ") : ""),
+    h("div", {}, h("b", {}, "Risk " + twoDigits(e.risk)), about.length ? " - " + about.join(", ") : "", owasp.length ? " " : "", owasp),
     h("div", {}, first.map(sg => h("span", { class: "chip risk", title: "severity " + sg.severity }, sg.signal)), unseen ? h("span", { class: "muted" }, `+${unseen} more`) : null),
     h("details", remembered("why:" + item.id), h("summary", {}, "details"), extra));
 }
@@ -385,7 +389,7 @@ function queueRows(queue) {
     if (state.proposed && item.proposed_action !== state.proposed) return false;
     if (!wanted) return true;
     const e = item.evidence;
-    const words = [item.proposed_action, item.queue, e && e.brand, e && e.technique, e && e.suffix, ...(e ? e.signals.map(sg => sg.signal) : []), ...(e ? e.attack.map(t => t.id + " " + t.name) : [])];
+    const words = [item.proposed_action, item.queue, isApi(item) ? "api client" : "link", e && e.brand, e && e.technique, e && e.suffix, ...(e ? e.signals.map(sg => sg.signal) : []), ...(e ? e.attack.map(t => t.id + " " + t.name) : []), ...(e && e.owasp ? e.owasp.map(t => t.id + " " + t.name) : [])];
     return words.filter(Boolean).join(" ").toLowerCase().includes(wanted);
   });
   if (state.sort === "risk") rows.sort((x, y) => ((y.evidence ? y.evidence.risk : -1) ?? -1) - ((x.evidence ? x.evidence.risk : -1) ?? -1));
@@ -395,7 +399,8 @@ function bulkBar(items) {
   if (!items.length) return "";
   const clear = h("button", { onclick: clearPicks }, "Clear");
   if (new Set(items.map(item => item.queue)).size > 1) return h("div", { class: "note" }, `${items.length} selected, from both queues. Pick items of one kind to answer them together. `, clear);
-  const choices = items[0].queue === "approval" ? [["approve", "Approve", "primary"], ["reject", "Reject", "danger"]] : [["phishing", "Phishing", "danger"], ["benign", "Benign", ""]];
+  if (items[0].queue === "analyst_review" && new Set(items.map(isApi)).size > 1) return h("div", { class: "note" }, `${items.length} selected, links and API clients mixed. Their answers differ (phishing or malicious), so pick one kind. `, clear);
+  const choices = items[0].queue === "approval" ? [["approve", "Approve", "primary"], ["reject", "Reject", "danger"]] : reviewChoices(items[0]);
   const asked = state.confirm && state.confirm.count === items.length ? state.confirm.decision : null;
   return h("div", { class: "row bulk", style: { margin: "6px 0" } }, h("b", {}, `${items.length} selected`),
     choices.map(([decision, label, kind]) => h("button", { class: kind, onclick: () => askMany(items, decision) }, asked === decision ? `Confirm: ${label} ${items.length}` : `${label} ${items.length}`)), clear);
@@ -437,7 +442,7 @@ function drawQueue() {
     queue.length
       ? (rows.length
         ? h("div", { class: "scroll queuebox", id: "al-box" }, h("table", {}, h("thead", {}, h("tr", {}, [h("th", {}, all), ...["Time left", "Proposed", "Why", "Decide"].map(t => h("th", {}, t))])),
-          h("tbody", {}, rows.map(item => h("tr", {}, [pick(item), timeBar(item, a.ttl_hours), h("div", {}, badge(item.proposed_action), item.queue === "analyst_review" ? h("div", { class: "muted" }, "phishing or benign?") : null, item.merged_events ? h("div", { class: "muted" }, (1 + item.merged_events) + " events") : null), whyCell(item), decideButtons(item)].map(cell => h("td", {}, cell)))))))
+          h("tbody", {}, rows.map(item => h("tr", {}, [pick(item), timeBar(item, a.ttl_hours), h("div", {}, badge(item.proposed_action), item.queue === "analyst_review" ? h("div", { class: "muted" }, isApi(item) ? "malicious or benign?" : "phishing or benign?") : null, isApi(item) && API_ACTION[item.proposed_action] ? h("div", { class: "muted" }, "API: " + API_ACTION[item.proposed_action]) : null, item.merged_events ? h("div", { class: "muted" }, (1 + item.merged_events) + " events") : null), whyCell(item), decideButtons(item)].map(cell => h("td", {}, cell)))))))
         : h("div", { class: "empty" }, "Nothing on this page matches."))
       : h("div", { class: "empty" }, "Nothing is waiting for a person."),
     h("div", { class: "row muted", style: { margin: "6px 0" } },
@@ -472,7 +477,7 @@ function drawAnalyst(o, force) {
   const note = h("input", { id: "note-analyst", style: { width: "min(100%, 28em)", boxSizing: "border-box" }, placeholder: "note for the next decision (optional)" });
   note.value = kept;
   const proposals = [...new Set(queue.map(item => item.proposed_action))].sort();
-  const search = h("input", { id: "al-search", placeholder: "filter: brand, signal, ATT&CK id", autocomplete: "off", oninput: event => { state.search = event.target.value; state.confirm = null; drawQueue(); } });
+  const search = h("input", { id: "al-search", placeholder: "filter: brand, signal, ATT&CK or OWASP id", autocomplete: "off", oninput: event => { state.search = event.target.value; state.confirm = null; drawQueue(); } });
   search.value = state.search;
   const proposed = select(["", ...proposals], state.proposed, name => name || "all proposals", name => { state.proposed = name === 0 ? "" : name; state.confirm = null; drawQueue(); });
   const order = select(["time", "risk"], state.sort, name => name === "time" ? "soonest to expire first" : "highest risk first", name => { state.sort = name; drawQueue(); });
@@ -564,7 +569,7 @@ function hoursText(p) {
 function decideButtons(item) {
   return item.queue === "approval"
     ? h("span", { class: "row" }, h("button", { class: "primary", onclick: () => decide(item, "approve") }, "Approve"), h("button", { class: "danger", onclick: () => decide(item, "reject") }, "Reject"))
-    : h("span", { class: "row" }, h("button", { class: "danger", onclick: () => decide(item, "phishing") }, "Phishing"), h("button", { onclick: () => decide(item, "benign") }, "Benign"));
+    : h("span", { class: "row" }, reviewChoices(item).map(([decision, label, kind]) => h("button", { class: kind, onclick: () => decide(item, decision) }, label)));
 }
 function timeBar(item, ttl) {
   const share = item.hours_left === null || item.hours_left === undefined ? 0 : Math.max(0, Math.min(1, item.hours_left / ttl));
@@ -595,7 +600,7 @@ function drawApprovals(o) {
   const buttons = decideButtons;
   const bar = item => timeBar(item, a.ttl_hours);
   root.append(
-    h("div", { class: "note" }, "Queue 'approval': a disruptive action is proposed and runs only after Approve. Queue 'analyst_review': a grey case; your answer (phishing or benign) is remembered for the domain and shown with later decisions, but it does not change them by itself. A proposal nobody answers expires after " + a.ttl_hours + " hours and never runs."),
+    h("div", { class: "note" }, "Queue 'approval': a disruptive action is proposed and runs only after Approve. Queue 'analyst_review': a grey case; your answer (phishing or benign for a link, malicious or benign for an API client) is remembered for the domain and shown with later decisions, but it does not change them by itself. A proposal nobody answers expires after " + a.ttl_hours + " hours and never runs."),
     h("div", { class: "row", style: { margin: "10px 0" } }, h("label", {}, "Note for the next decision ", h("input", { id: "note", size: 40, placeholder: "optional, kept in the audit log" }))),
     h("div", { class: "grid" },
       cardWide("Open items", `${a.pending.length} waiting`, a.pending.length
@@ -608,8 +613,8 @@ function drawApprovals(o) {
       card("Decided per day", "By how it ended", stacked(a.decided_per_day, ["approved", "rejected", "resolved", "expired"]))),
     h("div", { class: "section-title" }, "Analyst feedback"),
     h("div", { class: "grid" },
-      card("Verdicts given by people", `${fmt(o.feedback.total)} recorded; a verdict is remembered for the domain and shown with later decisions`, donut(o.feedback.by_verdict || {}, ["phishing", "benign"])),
-      card("Feedback per day", "", stacked(o.feedback.by_day || [], ["phishing", "benign"])),
+      card("Verdicts given by people", `${fmt(o.feedback.total)} recorded; a verdict is remembered for the domain and shown with later decisions`, donut(o.feedback.by_verdict || {}, ["phishing", "malicious", "benign"])),
+      card("Feedback per day", "", stacked(o.feedback.by_day || [], ["phishing", "malicious", "benign"])),
       cardWide("Latest feedback", "The domain is shown as its keyed reference", table(["When", "Verdict", "Through", "Analyst", "Domain reference"], (o.feedback.recent || []).map(f => [when(f.ts), f.verdict, f.via, f.analyst, h("code", {}, short(f.target_ref, 18))])))),
     h("div", { class: "card", style: { marginTop: "14px" } }, h("h3", {}, "Recently decided"),
       table(["Id", "Queue", "Proposed", "Status", "By", "Decision", "Note", "When"], a.recent_decided.map(p => [h("code", {}, short(p.id, 15)), p.queue, badge(p.proposed_action), p.status, p.decided_by || "-", p.decision || "-", p.note || "", when(p.decided_ts)]))));

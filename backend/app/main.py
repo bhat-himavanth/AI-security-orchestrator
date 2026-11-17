@@ -8,6 +8,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.apisec import collect as api_collect
+from app.apisec.records import ApiBatch
 from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
 from app.aggregator import AggregatorError, score_event
 from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
@@ -367,7 +369,7 @@ def sandbox_layer_status():
 @app.exception_handler(RequestValidationError)
 def refuse_bad_request(request: Request, error: RequestValidationError):
     """The standard answer repeats the submitted body. For a mail message that would hand the text back, so say only where and why."""
-    if request.url.path not in ("/ingest/email", "/analyze/text"):
+    if request.url.path not in ("/ingest/email", "/analyze/text", "/ingest/api"):
         return JSONResponse(status_code=422, content={"detail": jsonable_encoder(error.errors())})
     return JSONResponse(status_code=422, content={"detail": [{"loc": list(item["loc"]), "msg": item["msg"]} for item in error.errors()]})
 
@@ -391,6 +393,21 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
         "source": answer["verdict_source"], "signals": answer["mail"]["signals"], "rules": answer["mail"]["rules"],
         "links_found": answer["links_found"], "links_analyzed": answer["links_analyzed"]})
     return answer
+
+
+@app.post("/ingest/api")
+def ingest_api(batch: ApiBatch, mode: Mode | None = None, policy_mode: PolicyMode | None = None):
+    """Take a batch of API requests (up to 500), decide per client, store what is not ALLOW. Paths, bodies and tokens are never kept."""
+    try:
+        return api_collect.ingest(batch, mode, policy_mode)
+    except PrivacyError:
+        raise HTTPException(status_code=500, detail="export blocked by the privacy check")
+
+
+@app.get("/apisec/status")
+def apisec_status():
+    """The API modules, the size of the inventory, the time window and how many keys it holds, and the block and allow lists."""
+    return api_collect.status()
 
 
 @app.post("/ingest/outcome", dependencies=[Depends(require_audit_token)])
