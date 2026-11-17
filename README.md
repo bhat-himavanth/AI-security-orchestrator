@@ -53,7 +53,8 @@ flowchart TD
 | 21b | Dashboard completion: pending status, funnel, activity, decided items, privacy counters, policy view, CSV/JSON export | 83 + 41 checks | `phase-21b` | [doc](docs/phase-21b-documentation.md) |
 | 22 | Retention: key rotation with destruction, expiry of working tables | 193 retention tests, validate 40/0 | `phase-22` | [doc](docs/phase-22-documentation.md) |
 | 23 | Analyst console: a separate duty screen (status line, queue with reasons, filter, sort, bulk answers, decided list, event lookup) beside the full dashboard (?view=full); backup and rollback scripts | 149 unit, 47 browser, 31 live |
-| 24 | Analyst sign-in switch (ANALYST_AUTH, token off for analyst actions for now), scrolling queue with 25 per page and arrows, review of the dashboard | 38 sign-in, 159 unit, 71 browser, 26 live |
+| 24 | Analyst sign-in switch (ANALYST_AUTH, token off for analyst actions for now), scrolling queue with 25 per page and arrows, review of the dashboard | 38 sign-in, 159 unit, 71 browser, 26 live | `phase-24` | [doc](docs/phase-24-documentation.md) |
+| 25 | API module, the second use case: POST /ingest/api, four API checkers (request, behaviour, auth, response) with 5-minute client/account/token windows, OWASP API Top 10 (2023) and ATT&CK tags, API rows in the analyst console; 19/19 simulated scenarios, no normal user raised | 134 unit, 14 browser, 37 live | `phase-25` | [doc](docs/phase-25-documentation.md) |
 
 ## Run locally
 
@@ -65,4 +66,3 @@ n8n runs at http://localhost:5678. Import the workflow from `workflows/`.
 ## Docs
 
 See [docs/phase-0-1-documentation.md](docs/phase-0-1-documentation.md).
-- Phase 25: API module, the second use case ([docs/phase-25-documentation.md](docs/phase-25-documentation.md))
