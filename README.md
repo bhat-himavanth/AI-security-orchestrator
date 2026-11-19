@@ -122,7 +122,7 @@ docs/                        one documentation file per phase
 
 ## Run locally
 
-Requirements: Docker with Compose, and Ollama with the model pulled (`ollama pull qwen2.5:3b`). The API reaches Ollama through `OLLAMA_HOST`.
+Requirements: Docker with Compose, and Ollama with the model pulled (`ollama pull qwen2.5:3b`). The API reaches Ollama through `OLLAMA_URL`.
 
 ```bash
 docker compose up -d --build
@@ -149,7 +149,7 @@ docker compose exec api python -m app.intel.update openphish
 | `INTEL_ENABLED` | see compose | threat-feed lookups |
 | `SANDBOX_ENABLED` | `false` | open suspicious links in the sandbox container |
 | `RETENTION_AUTORUN` | see compose | scheduled key rotation and table expiry |
-| `OLLAMA_HOST` | see compose | where the local model runs |
+| `OLLAMA_URL` | see compose | where the local model runs |
 | `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_SSL` | none | mailbox for the poller |
 
 Administrative endpoints always need the `X-Audit-Token` header. The token file is created when the API starts. Rules, thresholds, routing and policy are JSON files in `backend/app/data/`. A change there needs `docker compose restart api`, not a rebuild.

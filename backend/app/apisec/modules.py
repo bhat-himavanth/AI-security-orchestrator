@@ -49,6 +49,8 @@ class ApiRequest(ApiModule):
         ("traversal", "Path traversal pattern in a request", HIGH, "A path that climbs out of its folder or names a system file."),
         ("command", "Command or code injection pattern in a request", HIGH, "Shell commands or template expressions where data was expected."),
         ("jndi", "JNDI lookup string in a request", CRITICAL, "A ${jndi:...} string, the Log4Shell attack (CVE-2021-44228)."),
+        ("crlf", "Line break injected into a request", MEDIUM, "A line break inside a parameter or header: log forging or header injection."),
+        ("serialized", "Serialized object in a request", HIGH, "A serialized Python, Java, PHP or .NET object where data was expected: unsafe deserialization runs code."),
     ]
 
     def analyze(self, event: SecurityEvent) -> list[Evidence]:
@@ -62,6 +64,12 @@ class ApiRequest(ApiModule):
         if counts.get("internal_address"):
             found.append(self.found(event, "Internal or metadata address in a parameter", HIGH, 0.8, {"requests": counts["internal_address"]},
                                     "A parameter points the server at an internal or cloud metadata address (SSRF)."))
+        if counts.get("parameter_mismatch"):
+            found.append(self.found(event, "Parameter does not fit the API schema", MEDIUM, 0.7, {"requests": counts["parameter_mismatch"]},
+                                    "A parameter the endpoint does not take, or a value of the wrong type or far too long (tampering)."))
+        if counts.get("sensitive_file"):
+            found.append(self.found(event, "Request for a backup, hidden or configuration file", MEDIUM, 0.8, {"requests": counts["sensitive_file"]},
+                                    "A path such as .bak, .git, .env or WEB-INF: what scanners look for to find leaked code or secrets."))
         if counts.get("unlisted_endpoint"):
             many = counts["unlisted_endpoint"] >= limits["unlisted_endpoint"]["medium"]
             found.append(self.found(event, "Endpoint not in the API inventory", MEDIUM if many else LOW, 0.7, {"requests": counts["unlisted_endpoint"]},

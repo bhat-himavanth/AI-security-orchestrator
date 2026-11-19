@@ -140,19 +140,31 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9_.-]+", "_", text.lower()).strip("_")[:32] or "api"
 
 
-def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = None, inventory_data: dict | None = None) -> dict:
+REQUEST_FACTS = ("sql", "script", "traversal", "command", "jndi", "crlf", "serialized", "parameter_mismatch", "sensitive_file",
+                 "internal_address", "unlisted_endpoint",
+                 "retired_endpoint", "method_mismatch", "undeclared_fields", "privileged_write", "privileged_write_ok", "role_mismatch",
+                 "role_mismatch_ok", "foreign_object", "oversized", "scripted_agent", "scanner_agent")
+AUTH_FACTS = ("unsigned_token", "unsigned_token_ok", "expired_token_ok", "token_claims")
+
+
+def assess(records, mode=None, policy_mode=None, config: dict | None = None, inventory=None, store: Windows | None = None) -> tuple[list[dict], str]:
+    """Steps 1 to 4 for a list of records: probe, windows, facts, the shared pipeline. Stores nothing.
+
+    Returns one result per client (in the order the clients first appear) and the batch id. ingest() stores what it
+    returns; the evaluation (app/apisec/evaluate.py) calls it with its own windows so live counters are never touched.
+    """
     config = config or load_data("apisec.json")
-    inventory = load_inventory(inventory_data)
+    inventory = inventory if inventory is not None else load_inventory()
+    store = store if store is not None else windows(config)
     key = get_key()
     now = datetime.now(timezone.utc).timestamp()
-    store = windows(config)
     blocked, allowed = blocklist(config), _networks(config["allowlist"]["networks"])
     allowed_subjects = set(config["allowlist"]["subjects"])
 
     # 1-2: probe every request and add it to the windows
     clients: dict[str, dict] = {}
     with store.lock:
-        for record in batch.records:
+        for record in records:
             found = probe(record, inventory, config)
             ts = record.epoch(now)
             address = record.client_ip.strip()
@@ -178,11 +190,8 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
             entry["facts"] = {
                 "batch_requests": entry["requests"],
                 "inventory_endpoints": len(inventory),
-                "request": {name: counts[name] for name in ("sql", "script", "traversal", "command", "jndi", "internal_address",
-                                                             "unlisted_endpoint", "retired_endpoint", "method_mismatch", "undeclared_fields",
-                                                             "privileged_write", "privileged_write_ok", "role_mismatch", "role_mismatch_ok",
-                                                             "foreign_object", "oversized", "scripted_agent", "scanner_agent") if counts[name]},
-                "auth": {name: counts[name] for name in ("unsigned_token", "unsigned_token_ok", "expired_token_ok", "token_claims") if counts[name]},
+                "request": {name: counts[name] for name in REQUEST_FACTS if counts[name]},
+                "auth": {name: counts[name] for name in AUTH_FACTS if counts[name]},
                 "response": {"samples": counts["response_sample"], "secret": counts["secret"], "personal_data": counts["personal_data"],
                              "stack_trace": counts["stack_trace"], "database_error": counts["database_error"]},
                 "window": window_facts(store, entry["ref"], len(inventory), config),
@@ -190,13 +199,25 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
                            "allowlisted": in_networks(address, allowed) or bool(entry["subjects"] & allowed_subjects)},
             }
 
-    # 4-5: the shared pipeline, one event per client
-    batch_ref = "ab_" + secrets.token_hex(8)
-    verdicts, by_action, by_signal = [], Counter(), Counter()
+    # 4: the shared pipeline, one event per client
+    batch_id = secrets.token_hex(8)
+    results = []
     for number, (address, entry) in enumerate(clients.items(), start=1):
-        event = SecurityEvent(event_id=f"api-{batch_ref[3:]}-{number:03d}", event_type="api",
-                              payload={"client": address, "facts": entry["facts"]})
+        event = SecurityEvent(event_id=f"api-{batch_id}-{number:03d}", event_type="api", payload={"client": address, "facts": entry["facts"]})
         _, fused, governed = analyze_governed(event, mode, policy_mode)
+        results.append({"address": address, "requests": entry["requests"], "event": event, "fused": fused, "governed": governed})
+    return results, batch_id
+
+
+def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = None, inventory_data: dict | None = None) -> dict:
+    config = config or load_data("apisec.json")
+    results, batch_id = assess(batch.records, mode, policy_mode, config, load_inventory(inventory_data), windows(config))
+
+    # 5: store the clients that were not allowed
+    batch_ref = "ab_" + batch_id
+    verdicts, by_action, by_signal = [], Counter(), Counter()
+    for item in results:
+        event, fused, governed, address = item["event"], item["fused"], item["governed"], item["address"]
         policy = governed.policy
         by_action[policy.final_action.value] += 1
         by_signal.update(fused.risk_signals)
@@ -208,7 +229,7 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
         verdicts.append({
             "client": address,  # the caller sent it and needs it to apply the action; it is not stored
             "client_ref": record.target.ref,
-            "requests": entry["requests"],
+            "requests": item["requests"],
             "risk": fused.scores.combined_risk,
             "recommended_action": policy.recommended_action.value,
             "final_action": policy.final_action.value,
@@ -216,16 +237,16 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
             "queue": policy.queue,
             "rules": governed.outcome.baseline.rules_fired,
             "signals": fused.risk_signals,
-            "correlations": [item.id for item in fused.correlations],
-            "owasp": [item["id"] for item in tags["owasp"]],
-            "attack": [item["id"] for item in tags["attack"]],
+            "correlations": [correlation.id for correlation in fused.correlations],
+            "owasp": [tag["id"] for tag in tags["owasp"]],
+            "attack": [tag["id"] for tag in tags["attack"]],
             "approval": stored["approval"],
             "action": stored["action"],
             "audit": stored["audit"],
         })
 
     # 6: one entry for the whole batch
-    summary = {"batch_ref": batch_ref, "source": _slug(batch.source), "records": len(batch.records), "clients": len(clients),
+    summary = {"batch_ref": batch_ref, "source": _slug(batch.source), "records": len(batch.records), "clients": len(results),
                "notable": len(verdicts), "by_final_action": dict(sorted(by_action.items())), "signals": dict(sorted(by_signal.items()))}
     audit = get_store().record_api_batch(summary)
     verdicts.sort(key=lambda item: -item["risk"])

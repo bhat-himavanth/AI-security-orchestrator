@@ -20,6 +20,7 @@ class Endpoint:
     deprecated: bool = False
     login: bool = False
     issues_tokens: bool = False  # login and refresh answer with tokens on purpose: no secret check there
+    params: dict | None = None   # Phase 26: the parameters this endpoint takes, {name: {"type": ..., "max": ...}}
 
 
 @dataclass
@@ -52,6 +53,7 @@ class Inventory:
                 roles=item.get("roles", []), fields=item.get("fields"), object_param=item.get("object"),
                 flow=item.get("flow"), flow_limit=item.get("flow_limit"), deprecated=item.get("deprecated", False),
                 login=item.get("login", False), issues_tokens=item.get("issues_tokens", item.get("login", False)),
+                params=item.get("params"),
             )
             for number, item in enumerate(data.get("endpoints", []))
         ]

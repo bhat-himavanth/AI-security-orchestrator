@@ -97,7 +97,7 @@ def internal_host(host: str) -> bool:
         return True
     try:
         if re.fullmatch(r"0x[0-9a-f]{1,8}|\d{8,10}", host):
-            address = ipaddress.ip_address(int(host, 0))
+            address = ipaddress.IPv4Address(int(host, 0))  # a number too big for IPv4 raises: it is a number, not a host
         else:
             address = ipaddress.ip_address(host)
     except ValueError:
@@ -115,7 +115,8 @@ def points_inside(value: str) -> bool:
             return False
         return parts.scheme.lower() in RISKY_SCHEMES or internal_host(parts.hostname or "")
     host = value.split("/", 1)[0].rsplit(":", 1)[0] if re.fullmatch(r"[\w.\-\[\]:]+(/\S*)?", value) else ""
-    return bool(host) and ("." in host or host.startswith("0x") or host.isdigit() or host == "localhost") and internal_host(host)
+    # a bare value counts only when it looks like a host: a plain number (an id, an ISBN) is not one
+    return bool(host) and ("." in host or host.startswith("0x") or host == "localhost") and internal_host(host)
 
 
 def read_jwt(token: str) -> tuple[dict, dict, str] | None:
@@ -128,6 +129,36 @@ def read_jwt(token: str) -> tuple[dict, dict, str] | None:
     except (ValueError, TypeError):
         return None
     return (header, claims, parts[2]) if isinstance(header, dict) and isinstance(claims, dict) else None
+
+
+PARAMETER_TYPES = {  # from the narrowest to the widest; a learned schema names the narrowest that fits every value seen
+    "int": re.compile(r"-?\d{1,18}"),
+    "number": re.compile(r"-?\d+([.,]\d+)?"),
+    "word": re.compile(r"[\w\s.,@:/+\-\ufffd]*"),
+    "text": re.compile(r"[^\x00-\x1f<>\"'`;|\\{}$]*"),
+}
+
+
+def form_fields(raw, body) -> list[tuple[str, str]]:
+    """Body fields: a JSON object's top-level values, or the fields of a form-encoded body (a=1&b=2)."""
+    if isinstance(body, dict):
+        return [(str(key), value if isinstance(value, str) else json.dumps(value)) for key, value in body.items()]
+    if isinstance(raw, str) and "=" in raw and not raw.lstrip().startswith(("{", "[")):
+        return parse_qsl(raw, keep_blank_values=True)
+    return []
+
+
+def fits(name: str, value: str, schema: dict, config: dict) -> bool:
+    """Does a parameter fit the endpoint's schema: a known name, a value of the declared type, not far longer than seen?"""
+    rule = schema.get(name)
+    if rule is None:
+        return False
+    text = unquote_plus(value)
+    kind = rule.get("type", "any")
+    if kind in PARAMETER_TYPES and not PARAMETER_TYPES[kind].fullmatch(text):
+        return False
+    longest = rule.get("max")
+    return longest is None or len(text) <= longest * config["limits"].get("parameter_length_slack", 1.5) + 4
 
 
 def luhn(digits: str) -> bool:
@@ -157,9 +188,20 @@ def probe(record: ApiRecord, inventory: Inventory, config: dict) -> Probe:
     # injection patterns, in every place an attacker controls
     places = [path, query, text, record.user_agent] + [record.headers.get(name, "") for name in SCANNED_HEADERS]
     scanned = decoded("\n".join(place for place in places if place))
+    every_header = decoded("\n".join(record.headers.values()))
     for family, pattern in compiled(config, "patterns", re.IGNORECASE).items():
-        if pattern.search(scanned):
+        # Log4Shell strings work from any header, so that family is looked for in all of them
+        if pattern.search(scanned) or (family == "jndi" and pattern.search(every_header)):
             result.add(family)
+
+    # backup, hidden and configuration files: what word-list scanners ask for first
+    if re.search(config.get("sensitive_paths", "$^"), unquote_plus(path).lower()):
+        result.add("sensitive_file")
+
+    # a line break inside a path, a parameter or a header value forges log lines or injects headers
+    values = [path] + [value for _, value in parse_qsl(query, keep_blank_values=True)] + list(record.headers.values())
+    if any(re.search(r"[\r\n]", unquote_plus(value)) for value in values if value):
+        result.add("crlf")
 
     # server-side request forgery: a parameter that points inside
     values = [value for _, value in parse_qsl(query, keep_blank_values=False)] + list(leaf_strings(body))
@@ -194,10 +236,18 @@ def probe(record: ApiRecord, inventory: Inventory, config: dict) -> Probe:
                     if extra & {name.lower() for name in config["privileged_fields"]}:
                         result.add("privileged_write")
                         result.add("privileged_write_ok", int(ok))
+            if endpoint.params is not None:
+                given = parse_qsl(query, keep_blank_values=True) + form_fields(record.body, body)
+                if any(not fits(name, value, endpoint.params, config) for name, value in given):
+                    result.add("parameter_mismatch")
             if endpoint.login:
                 result.login = 2 if (record.login_success if record.login_success is not None else ok) else 1
                 if isinstance(body, dict):
                     result.account = next((str(body[name]) for name in config["login_fields"] if body.get(name)), None)
+
+    if not issues_tokens and (not len(inventory) or result.endpoint is None):
+        # an endpoint the inventory does not describe: a login or token path answers with keys on purpose
+        issues_tokens = bool(re.search(config.get("token_paths", "$^"), path.lower()))
 
     # size: huge bodies, deep nesting, giant page sizes
     limits = config["limits"]

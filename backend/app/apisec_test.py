@@ -45,7 +45,7 @@ def has(counts, name):
 
 # ---------- 1. catalog and configuration ----------
 check("the link catalog is unchanged: 33 signals, none of them api.*", len(SIGNALS) == 33 and not any(name.startswith("api.") for name in SIGNALS))
-check("42 API signals, each owned by one of the four API modules", len(API_SIGNALS) == 42 and {s.module for s in API_SIGNALS.values()} == set(API_REGISTRY))
+check("46 API signals, each owned by one of the four API modules", len(API_SIGNALS) == 46 and {s.module for s in API_SIGNALS.values()} == set(API_REGISTRY))
 check("the link registry still has exactly its 4 modules", list(REGISTRY) == ["url_analyzer", "domain_analyzer", "typosquatting", "reputation"])
 check("events of type api get the API modules, every other type the link modules",
       registry_for("api") is API_REGISTRY and registry_for("api_gateway") is API_REGISTRY and registry_for("email") is REGISTRY and registry_for("apiary") is REGISTRY)
