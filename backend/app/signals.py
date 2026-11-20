@@ -92,6 +92,7 @@ _API = [
     Signal("api.endpoint_sweep", "api_behaviour", "Client walked most of the API", RISK),
     Signal("api.not_found_storm", "api_behaviour", "Many requests for missing paths", RISK),
     Signal("api.flow_abuse", "api_behaviour", "Sensitive business flow repeated beyond its limit", RISK),
+    Signal("api.repeated_findings", "api_behaviour", "Attack patterns in many requests", RISK),
     Signal("api.known_bad_source", "api_behaviour", "Client address on a blocklist", RISK),
     Signal("api.allowlisted_client", "api_behaviour", "Client on the allowlist", BENIGN),
     Signal("api.behaviour_normal", "api_behaviour", "Request volume and pattern normal", NEUTRAL),

@@ -56,6 +56,7 @@ flowchart TD
 | 24 | Analyst sign-in switch (ANALYST_AUTH, token off for analyst actions for now), scrolling queue with 25 per page and arrows, review of the dashboard | 38 sign-in, 159 unit, 71 browser, 26 live | `phase-24` | [doc](docs/phase-24-documentation.md) |
 | 25 | API module, the second use case: POST /ingest/api, four API checkers (request, behaviour, auth, response) with 5-minute client/account/token windows, OWASP API Top 10 (2023) and ATT&CK tags, API rows in the analyst console; 19/19 simulated scenarios, no normal user raised | 134 unit, 14 browser, 37 live | `phase-25` | [doc](docs/phase-25-documentation.md) |
 | 26 | Evaluation of the API module on public datasets (ATRDF, CSIC 2010, SR-BH 2020, RBA logins, web robot logs) with a development/test split; 4 new request signals (46 in all) and a learned parameter schema; ATRDF recall 0.37 to 0.92, held-out CSIC 0.13 to 0.70 with the schema at 2 false alarms in 36,000 | 70 unit, 134 API unit, 19/19 simulator, 24 live |
+| 27 | AI second opinion for API clients: the local model sees grey clients (REVIEW) only, at most 2 per batch, with its own prompt, a schema without ALLOW or BLOCK, and 7 guards; repeated attack patterns (5 in 5 minutes) reach a person; learned API score measured and left off (equal held-out AUC); real model agreed with the rules on 40 of 40 cases, about 14 s each | 70 unit, 134 API unit, 19/19 simulator, 35 live | [doc](docs/phase-27-documentation.md) |
 
 ## What it is
 
@@ -224,7 +225,6 @@ Details, licences and results are in the phase documents.
 
 | Phase | Plan |
 |---|---|
-| 27 | AI layer and learned aggregator for API events |
 | 28 | Log-file poller and n8n workflow for live API traffic, dashboard API views, final evaluation |
 | later | Analyst authentication and roles, plain-language reasons, alerts for waiting items, LLM adaptation (LoRA) study |
 

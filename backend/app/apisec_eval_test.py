@@ -38,8 +38,8 @@ def probe(inventory=NONE, **fields):
 
 
 # ---------- 1. the new request checks ----------
-check("46 API signals now: the four new ones belong to api_request",
-      len(API_SIGNALS) == 46 and all(API_SIGNALS[name].module == "api_request" for name in
+check("the four Phase 26 signals belong to api_request",
+      len(API_SIGNALS) >= 46 and all(API_SIGNALS[name].module == "api_request" for name in
                                      ("api.line_break_injection", "api.serialized_object", "api.parameter_mismatch", "api.sensitive_file")))
 check("a stacked SELECT after a quote is SQL injection", probe(query="country=';SELECT%20*%20FROM%20shippers%20limit%2041--").get("sql") == 1)
 check("'; select the size' in free text is not", "sql" not in probe(query="note=red+shoes%3B+select+the+size"))

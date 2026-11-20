@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "note": "Settings of the learned API score (Phase 27). It learns how to combine the API signals from labelled requests; the hand-set weights stay the reference. Targets are the false-alarm rates the cut-offs are set for, on the training data.",
+  "training": {
+    "folds": 5,
+    "l2_grid": [0.01, 0.1, 1.0, 10.0],
+    "max_iterations": 30,
+    "tolerance": 0.000001,
+    "max_rows": 20000,
+    "min_rows_per_class": 20,
+    "seed": 1
+  },
+  "targets": {"ALERT": 0.02, "REVIEW": 0.01, "QUARANTINE": 0.002}
+}

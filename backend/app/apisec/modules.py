@@ -154,6 +154,10 @@ class ApiBehaviour(ApiModule):
         if missing >= rule["count"] and share(missing, requests) >= rule["share"]:
             found.append(self.found(event, "Many requests for missing paths", MEDIUM, 0.75, {"requests": requests, "not_found": missing},
                                     "Mostly 404 answers: guessing paths with a word list."))
+        rule, attempts = limits["repeated_findings"], window.get("attempts", 0)
+        if attempts >= rule["requests"]:
+            found.append(self.found(event, "Attack patterns in many requests", HIGH, 0.8, {"requests": requests, "attempts": attempts},
+                                    "Many requests in the window carried an attack pattern: a persistent attempt, not a stray value."))
         rule, ratio = limits["flow_abuse"], window.get("flow_ratio", 0)
         if ratio > rule["over_limit"]:
             high = ratio >= rule["far_over_limit"]

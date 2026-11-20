@@ -12,6 +12,9 @@ Two kinds of dataset:
 A sample (request or client) counts as raised when its final action is not ALLOW, and as acted on when the action is
 REVIEW, QUARANTINE or BLOCK (a person or a containment, not only an alert). Both are reported.
 
+The model is never called here: a client the router would send to the AI is decided by the rules and counted as
+"routed to the AI" (Phase 27). How the model answers such clients is measured by app/apisec/aicheck.py.
+
   python -m app.apisec.evaluate run atrdf                 run on the default file in data/eval/raw/api/
   python -m app.apisec.evaluate run rba --limit 200000    the first 200,000 rows only
   python -m app.apisec.evaluate run csic --path /some/folder
@@ -35,6 +38,7 @@ from app import stats
 from app.apisec import collect, datasets
 from app.apisec.records import ApiRecord
 from app.apisec.windows import Windows
+from app.ai import AiError
 from app.assurance import isolated
 from app.dataset import eval_dir
 from app.security_modules.utils import load_data
@@ -54,6 +58,11 @@ INVENTORIES = {
 }
 
 
+def no_ai(config, messages, schema):
+    """Stands in for the model during an evaluation: the rules decide, and the route still shows who would have gone to the AI."""
+    raise AiError("not_called_in_evaluation")
+
+
 def raw_dir() -> Path:
     return eval_dir() / "raw" / "api"
 
@@ -63,8 +72,10 @@ def results_dir() -> Path:
 
 
 def judge(name: str, path: str, limit: int | None, progress=print, inventory_data: dict | None = None, skip: int = 0,
-          window: int | None = None) -> dict:
-    """Run one dataset through the API module and return the per-sample outcomes, in memory."""
+          window: int | None = None, keep=None) -> dict:
+    """Run one dataset through the API module and return the per-sample outcomes, in memory.
+
+    keep(result, label) is called for every client result of every batch (used by aicheck.py and score.py)."""
     level = datasets.LEVEL[name]
     config = load_data("apisec.json")
     if window:  # an experiment with another window length; the live setting is not changed
@@ -80,10 +91,13 @@ def judge(name: str, path: str, limit: int | None, progress=print, inventory_dat
     def flush():
         if not batch:
             return
-        results, _ = collect.assess(batch, config=config, inventory=inventory, store=store)
+        results, _ = collect.assess(batch, config=config, inventory=inventory, store=store, ai_client=no_ai, ai_budget=10 ** 9)
         for item in results:
             policy, fused = item["governed"].policy, item["fused"]
-            mine = outcome.setdefault(item["address"], {"action": "ALLOW", "risk": 0.0, "signals": set()})
+            if keep:
+                keep(item, labels[item["address"]])
+            mine = outcome.setdefault(item["address"], {"action": "ALLOW", "risk": 0.0, "signals": set(), "to_ai": False})
+            mine["to_ai"] = mine["to_ai"] or item["governed"].outcome.route.path == "ai"
             if RANK[policy.final_action.value] > RANK[mine["action"]]:
                 mine["action"] = policy.final_action.value
             mine["risk"] = max(mine["risk"], fused.scores.combined_risk)
@@ -126,13 +140,14 @@ def measure(run: dict) -> dict:
         return counts
 
     per_kind = defaultdict(lambda: [0, 0, 0])  # judged, raised, acted
-    tp_signals, fp_signals, actions = Counter(), Counter(), Counter()
+    tp_signals, fp_signals, actions, to_ai = Counter(), Counter(), Counter(), Counter()
     for client, is_attack, was_raised, was_acted in zip(clients, truth, raised, acted):
         kind = run["labels"][client][1]
         per_kind[kind][0] += 1
         per_kind[kind][1] += was_raised
         per_kind[kind][2] += was_acted
         actions[(("attack" if is_attack else "benign"), run["outcome"][client]["action"])] += 1
+        to_ai["attack" if is_attack else "benign"] += run["outcome"][client].get("to_ai", False)
         if was_raised:
             (tp_signals if is_attack else fp_signals).update(run["outcome"][client]["signals"])
     return {
@@ -143,6 +158,7 @@ def measure(run: dict) -> dict:
         "per_kind": {kind: {"judged": n, "raised": r, "raised_rate": stats.ratio(r, n), "raised_ci": stats.wilson(r, n),
                             "acted": a, "acted_rate": stats.ratio(a, n)} for kind, (n, r, a) in sorted(per_kind.items())},
         "actions": {f"{group}:{action}": count for (group, action), count in sorted(actions.items())},
+        "routed_to_ai": {"attack": to_ai["attack"], "benign": to_ai["benign"]},
         "signals_on_hits": dict(tp_signals.most_common(12)),
         "signals_on_false_alarms": dict(fp_signals.most_common(12)),
     }
@@ -159,6 +175,8 @@ def show(report: dict) -> None:
         print(f"  {name:<7} precision {r['precision']}  recall {r['recall']} {r['recall_ci']}  "
               f"false alarms {r['false_positive_rate']} {r['false_positive_rate_ci']}  F1 {r['f1']}   (tp {r['tp']}, fp {r['fp']}, fn {r['fn']}, tn {r['tn']})")
     print(f"  AUC {report['auc']}   average precision {report['average_precision']}")
+    if "routed_to_ai" in report:
+        print(f"  routed to the AI (would reach a person otherwise): {report['routed_to_ai']['attack']:,} attack, {report['routed_to_ai']['benign']:,} benign")
     print(f"  {'class':<26} {'judged':>9} {'raised':>8} {'acted':>8}")
     for kind, row in report["per_kind"].items():
         print(f"  {kind[:26]:<26} {row['judged']:>9,} {row['raised_rate'] or 0:>8.3f} {row['acted_rate'] or 0:>8.3f}")

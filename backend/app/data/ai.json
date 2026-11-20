@@ -1,6 +1,7 @@
 {
   "model": "qwen2.5:3b",
   "prompt_version": "decision-v2",
+  "api_prompt_version": "api-decision-v1",
   "base_url": "http://host.docker.internal:11434",
   "timeout_seconds": 120,
   "attempts": 2,

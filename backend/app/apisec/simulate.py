@@ -265,16 +265,16 @@ def run(send, names: list[str]) -> int:
     return failed
 
 
-def post_to(base: str):
+def post_to(base: str, mode: str = "baseline_only"):
     def send(batch: dict) -> dict:
-        request = urllib.request.Request(base.rstrip("/") + "/ingest/api", data=json.dumps(batch).encode(),
+        request = urllib.request.Request(base.rstrip("/") + f"/ingest/api?mode={mode}", data=json.dumps(batch).encode(),
                                          headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=60 if mode == "baseline_only" else 600) as response:
             return json.loads(response.read())
     return send
 
 
-def in_process():
+def in_process(mode: str = "baseline_only"):
     """Run against this process with a throw-away audit database, key and token, so a real log is never touched."""
     import tempfile
     from pathlib import Path
@@ -286,7 +286,7 @@ def in_process():
     folder = tempfile.TemporaryDirectory(prefix="apisim-")
     isolated(Path(folder.name)).__enter__()  # stays in place until the process ends
     collect.reset_windows()
-    return lambda batch, keep=folder: collect.ingest(ApiBatch(**batch))
+    return lambda batch, keep=folder: collect.ingest(ApiBatch(**batch), mode)
 
 
 def main(argv=None) -> int:
@@ -295,6 +295,8 @@ def main(argv=None) -> int:
     parser.add_argument("--scenario", action="append", choices=sorted(SCENARIOS), help="run only this scenario (repeatable)")
     parser.add_argument("--list", action="store_true", help="list the scenarios")
     parser.add_argument("--show", action="store_true", help="print the batch of the chosen scenario as JSON and stop")
+    parser.add_argument("--mode", choices=["baseline_only", "adaptive"], default="baseline_only",
+                        help="baseline_only (default): the rules decide, fast and the same every run; adaptive: the router may call the local AI")
     args = parser.parse_args(argv)
     names = args.scenario or list(SCENARIOS)
     if args.list:
@@ -304,7 +306,7 @@ def main(argv=None) -> int:
     if args.show:
         print(json.dumps(build(names[0]), indent=1))
         return 0
-    return 1 if run(post_to(args.post) if args.post else in_process(), names) else 0
+    return 1 if run(post_to(args.post, args.mode) if args.post else in_process(args.mode), names) else 0
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 {
-  "version": "1.0",
-  "note": "Routing of API clients (Phase 25). There is no AI layer for API events yet (planned for Phase 27), so the rules always decide; grey cases reach a person through the policy (REVIEW goes to the analyst_review queue).",
+  "version": "1.1",
+  "note": "Routing of API clients (Phase 27). The local AI gives a second opinion only on clients the rules would send to a person (REVIEW), at most max_ai_calls_per_batch per batch; certain, clean, alert-only and strong cases stay with the rules. Clients over the budget are decided by the rules.",
   "mode": "adaptive",
-  "ai_layer": false,
+  "ai_layer": true,
+  "max_ai_calls_per_batch": 2,
   "ai_queue_timeout_seconds": 5,
   "assumed_ai_ms": 30000,
   "rules": [
@@ -13,16 +14,40 @@
       "why": "The client is on a blocklist. The rules are certain."
     },
     {
+      "id": "api_checks_failed",
+      "when": {"baseline.rules_fired": {"contains": "api_checks_failed"}},
+      "path": "rules",
+      "why": "An API check failed, so the AI would see too little. The rules raise an alert."
+    },
+    {
       "id": "api_clearly_clean",
-      "when": {"baseline.recommended_action": {"eq": "ALLOW"}, "fused.scores.combined_risk": {"lt": 0.2}},
+      "when": {"baseline.recommended_action": {"eq": "ALLOW"}},
       "path": "rules",
       "why": "No meaningful risk was found."
     },
     {
-      "id": "api_rules_decide",
-      "when": {},
+      "id": "api_alert_only",
+      "when": {"baseline.recommended_action": {"eq": "ALERT"}},
       "path": "rules",
-      "why": "API events have no AI layer yet (Phase 27): the rules decide, and unclear cases go to an analyst."
+      "why": "An alert needs no person. The AI is kept for cases a person would see."
+    },
+    {
+      "id": "api_strong",
+      "when": {"baseline.recommended_action": {"in": ["QUARANTINE", "BLOCK"]}},
+      "path": "rules",
+      "why": "Strong attack signs: the rules contain the client at once."
+    },
+    {
+      "id": "api_allowlisted",
+      "when": {"baseline.rules_fired": {"contains": "api_allowlisted_but_risky"}},
+      "path": "rules",
+      "why": "An allowlisted client behaves like an attacker. A person decides, not a model."
+    },
+    {
+      "id": "api_second_opinion",
+      "when": {},
+      "path": "ai",
+      "why": "The rules would send this client to a person. The AI gives a second opinion first."
     }
   ]
 }

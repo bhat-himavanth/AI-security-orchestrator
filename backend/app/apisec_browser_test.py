@@ -16,6 +16,10 @@ except ImportError:
     print("skipped: Playwright is not installed here")
     sys.exit(0)
 
+import os
+
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"  # Phase 27: no model in this test; AI calls fall back to the rules at once
+
 from app import dashboard
 from app.apisec import collect, simulate
 from app.assurance import Client, isolated

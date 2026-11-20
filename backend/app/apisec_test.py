@@ -8,6 +8,10 @@ from pathlib import Path
 
 from app.assurance import Client, isolated
 
+# Phase 27: API events may go to the local AI. These tests check the rules, so the model is made unreachable: an AI call
+# falls back to the rules at once, and the results do not depend on whether Ollama runs next to the tests.
+os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
+
 failures = []
 passed = 0
 
@@ -45,7 +49,7 @@ def has(counts, name):
 
 # ---------- 1. catalog and configuration ----------
 check("the link catalog is unchanged: 33 signals, none of them api.*", len(SIGNALS) == 33 and not any(name.startswith("api.") for name in SIGNALS))
-check("46 API signals, each owned by one of the four API modules", len(API_SIGNALS) == 46 and {s.module for s in API_SIGNALS.values()} == set(API_REGISTRY))
+check("47 API signals, each owned by one of the four API modules", len(API_SIGNALS) == 47 and {s.module for s in API_SIGNALS.values()} == set(API_REGISTRY))
 check("the link registry still has exactly its 4 modules", list(REGISTRY) == ["url_analyzer", "domain_analyzer", "typosquatting", "reputation"])
 check("events of type api get the API modules, every other type the link modules",
       registry_for("api") is API_REGISTRY and registry_for("api_gateway") is API_REGISTRY and registry_for("email") is REGISTRY and registry_for("apiary") is REGISTRY)
@@ -58,13 +62,14 @@ decision.validate_rules(load_data("api_rules.json"))
 check("the API rules validate and end with a catch-all", load_data("api_rules.json")["rules"][-1]["when"] == {})
 routing = load_data("api_routing.json")
 adaptive.validate_routing(routing)
-check("API routing has no AI layer and every rule keeps the rules path", routing["ai_layer"] is False and all(r["path"] == "rules" for r in routing["rules"]))
-broken = {**routing, "rules": [*routing["rules"][:-1], {**routing["rules"][-1], "path": "ai"}]}
+check("API routing has an AI layer, and only its last rule sends clients to the AI",
+      routing["ai_layer"] is True and [r["path"] for r in routing["rules"]].count("ai") == 1 and routing["rules"][-1]["path"] == "ai")
+broken = {**routing, "ai_layer": False}
 try:
     adaptive.validate_routing(broken)
-    check("a rule that sends API events to a missing AI is refused", False)
+    check("an AI rule in a routing file without an AI layer is refused", False)
 except ValueError:
-    check("a rule that sends API events to a missing AI is refused", True)
+    check("an AI rule in a routing file without an AI layer is refused", True)
 check("the link AI is never offered the API_ATTACK type", "API_ATTACK" not in ai.LINK_ATTACK_TYPES if hasattr(ai, "LINK_ATTACK_TYPES") else "API_ATTACK" not in decision.LINK_ATTACK_TYPES)
 check("tags come once each, in signal order", tag_signals(["api.id_enumeration", "api.foreign_object", "api.sql_injection"]) ==
       {"owasp": [{"id": "API1:2023", "name": "Broken Object Level Authorization"}],
@@ -186,10 +191,10 @@ from app.schemas import SecurityEvent
 def facts_window(items, size=15):
     store = Windows(300, 100, 1000)
     for item in items:
-        store.add("client", "c", item[0], item[1:])
+        store.add("client", "c", item[0], item[1:] + (False,) * (10 - len(item)))  # Phase 27: not an attempt unless given
     return collect.window_facts(store, "c", size, CONFIG)
 
-# item: (ts, status, endpoint, object, flow, flow_limit, login, account_ref, token_ref)
+# item: (ts, status, endpoint, object, flow, flow_limit, login, account_ref, token_ref[, attempt])
 refused = facts_window([(1000 + n, 404, 4, 1000 + n, None, None, 0, None, None) for n in range(12)])
 check("object requests answered 404 count as refused (the API hides objects that are not yours)", refused["object_denied"] == 12 and refused["sequential_run"] == 12)
 quick = facts_window([(1000 + n * 0.2, 200, 8, None, None, None, 0, None, None) for n in range(15)])
@@ -226,8 +231,8 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
     from app.main import app
     with Client(app) as api:
         status = api.get("/apisec/status").json()
-        check("/apisec/status lists 4 modules, 15 endpoints, a 300 s window and no AI layer",
-              len(status["modules"]) == 4 and status["inventory_endpoints"] == 15 and status["window_seconds"] == 300 and status["ai_layer"] is False)
+        check("/apisec/status lists 4 modules, 15 endpoints, a 300 s window and the AI layer",
+              len(status["modules"]) == 4 and status["inventory_endpoints"] == 15 and status["window_seconds"] == 300 and status["ai_layer"] is True)
         check("/modules still lists only the 4 link modules", len(api.get("/modules").json()) == 4)
 
         answers = {}

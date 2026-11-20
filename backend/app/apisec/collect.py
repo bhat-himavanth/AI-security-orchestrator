@@ -100,7 +100,7 @@ def object_key(value: str | None, key) -> int | str | None:
 def window_facts(store: Windows, client_ref: str, inventory_size: int, config: dict) -> dict:
     """What one client did over the window: counts and shares only."""
     items = store.recent("client", client_ref)
-    # each item: (ts, status, endpoint, object, flow, flow_limit, login, account_ref, token_ref)
+    # each item: (ts, status, endpoint, object, flow, flow_limit, login, account_ref, token_ref, attempt)
     requests = len(items)
     times = [item[0] for item in items]
     span = (max(times) - min(times)) if times else 0
@@ -132,6 +132,7 @@ def window_facts(store: Windows, client_ref: str, inventory_size: int, config: d
         "accounts_tried": len({item[7] for item in logins if item[7]}),
         "account_spread": max((len({entry[1] for entry in found}) for found in account_windows), default=0),
         "account_countries": max((len({entry[2] for entry in found if entry[2]}) for found in account_windows), default=0),
+        "attempts": sum(1 for item in items if item[9]),
         "token_spread": max((len({entry[1] for entry in store.recent("token", ref)}) for ref in used_tokens), default=0),
     }
 
@@ -140,6 +141,9 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9_.-]+", "_", text.lower()).strip("_")[:32] or "api"
 
 
+# findings that mark a request as an attempt; a client with many such requests in the window is persistent
+ATTEMPTS = ("sql", "script", "traversal", "command", "jndi", "crlf", "serialized", "parameter_mismatch", "sensitive_file", "internal_address")
+
 REQUEST_FACTS = ("sql", "script", "traversal", "command", "jndi", "crlf", "serialized", "parameter_mismatch", "sensitive_file",
                  "internal_address", "unlisted_endpoint",
                  "retired_endpoint", "method_mismatch", "undeclared_fields", "privileged_write", "privileged_write_ok", "role_mismatch",
@@ -147,11 +151,14 @@ REQUEST_FACTS = ("sql", "script", "traversal", "command", "jndi", "crlf", "seria
 AUTH_FACTS = ("unsigned_token", "unsigned_token_ok", "expired_token_ok", "token_claims")
 
 
-def assess(records, mode=None, policy_mode=None, config: dict | None = None, inventory=None, store: Windows | None = None) -> tuple[list[dict], str]:
+def assess(records, mode=None, policy_mode=None, config: dict | None = None, inventory=None, store: Windows | None = None,
+           ai_client=None, ai_budget: int | None = None) -> tuple[list[dict], str]:
     """Steps 1 to 4 for a list of records: probe, windows, facts, the shared pipeline. Stores nothing.
 
     Returns one result per client (in the order the clients first appear) and the batch id. ingest() stores what it
     returns; the evaluation (app/apisec/evaluate.py) calls it with its own windows so live counters are never touched.
+    At most ai_budget clients (default: max_ai_calls_per_batch of data/api_routing.json) get an AI call; once the
+    budget is spent, the remaining clients are decided by the rules, so one batch never waits on many model calls.
     """
     config = config or load_data("apisec.json")
     inventory = inventory if inventory is not None else load_inventory()
@@ -172,7 +179,8 @@ def assess(records, mode=None, policy_mode=None, config: dict | None = None, inv
             account_ref = pseudonym("account", found.account, key) if found.account else None
             token_ref = pseudonym("token", found.token, key) if found.token else None
             store.add("client", client_ref, ts, (record.status, found.endpoint, object_key(found.object_id, key), found.flow,
-                                                 found.flow_limit, found.login, account_ref, token_ref))
+                                                 found.flow_limit, found.login, account_ref, token_ref,
+                                                 any(found.counts.get(name) for name in ATTEMPTS)))
             ok = 200 <= record.status < 300
             if account_ref and (found.login == 2 or (found.login == 0 and ok)):
                 store.add("account", account_ref, ts, (client_ref, (record.geo or "").upper() or None))
@@ -200,12 +208,18 @@ def assess(records, mode=None, policy_mode=None, config: dict | None = None, inv
             }
 
     # 4: the shared pipeline, one event per client
+    routing = load_data("api_routing.json")
+    budget = routing.get("max_ai_calls_per_batch", 0) if ai_budget is None else ai_budget
+    adaptive = (mode.value if hasattr(mode, "value") else mode or routing["mode"]) == "adaptive"
     batch_id = secrets.token_hex(8)
-    results = []
+    results, ai_calls = [], 0
     for number, (address, entry) in enumerate(clients.items(), start=1):
         event = SecurityEvent(event_id=f"api-{batch_id}-{number:03d}", event_type="api", payload={"client": address, "facts": entry["facts"]})
-        _, fused, governed = analyze_governed(event, mode, policy_mode)
-        results.append({"address": address, "requests": entry["requests"], "event": event, "fused": fused, "governed": governed})
+        over_budget = adaptive and ai_calls >= budget
+        _, fused, governed = analyze_governed(event, "baseline_only" if over_budget else mode, policy_mode, ai_client)
+        ai_calls += governed.outcome.route.ai_called
+        results.append({"address": address, "requests": entry["requests"], "event": event, "fused": fused, "governed": governed,
+                        "over_ai_budget": over_budget})
     return results, batch_id
 
 
@@ -233,6 +247,7 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
             "risk": fused.scores.combined_risk,
             "recommended_action": policy.recommended_action.value,
             "final_action": policy.final_action.value,
+            "decided_by": governed.outcome.decision.decided_by,
             "execution": policy.execution,
             "queue": policy.queue,
             "rules": governed.outcome.baseline.rules_fired,
@@ -247,7 +262,7 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
 
     # 6: one entry for the whole batch
     summary = {"batch_ref": batch_ref, "source": _slug(batch.source), "records": len(batch.records), "clients": len(results),
-               "notable": len(verdicts), "by_final_action": dict(sorted(by_action.items())), "signals": dict(sorted(by_signal.items()))}
+               "notable": len(verdicts), "ai_calls": sum(item["governed"].outcome.route.ai_called for item in results), "by_final_action": dict(sorted(by_action.items())), "signals": dict(sorted(by_signal.items()))}
     audit = get_store().record_api_batch(summary)
     verdicts.sort(key=lambda item: -item["risk"])
     return {**summary, "allowed": by_action.get("ALLOW", 0), "verdicts": verdicts, "audit": audit}

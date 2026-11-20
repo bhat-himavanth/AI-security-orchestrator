@@ -42,7 +42,8 @@
     "token_shared": {"clients": 4},
     "unlisted_endpoint": {"medium": 10},
     "personal_data": {"medium": 20, "high": 200},
-    "error_storm": {"count": 10, "share": 0.3}
+    "error_storm": {"count": 10, "share": 0.3},
+    "repeated_findings": {"requests": 5}
   },
   "tags": {
     "api.sql_injection": {"owasp": [], "attack": ["T1190"]},
@@ -64,6 +65,7 @@
     "api.scripted_agent": {"owasp": ["API6:2023"], "attack": []},
     "api.scanner_agent": {"owasp": [], "attack": ["T1595.002"]},
     "api.rate_burst": {"owasp": ["API4:2023"], "attack": ["T1499.003"]},
+    "api.repeated_findings": {"owasp": [], "attack": ["T1190"]},
     "api.id_enumeration": {"owasp": ["API1:2023"], "attack": ["T1213"]},
     "api.object_denials": {"owasp": ["API1:2023"], "attack": []},
     "api.foreign_object": {"owasp": ["API1:2023"], "attack": ["T1213"]},

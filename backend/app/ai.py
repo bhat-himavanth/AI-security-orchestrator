@@ -112,8 +112,11 @@ def build_input(fused: FusedEvidence) -> tuple[dict, dict[str, str]]:
     """Return (what the model sees, short id -> real evidence id).
 
     Only fixed vocabularies and numbers go in. Event ids, domains and any other free text stay out, so
-    nothing an attacker controls can reach the prompt.
+    nothing an attacker controls can reach the prompt. API clients have their own view (app/apisec/reasoning.py).
     """
+    if fused.domain == "api":
+        from app.apisec import reasoning
+        return reasoning.build_input(fused)
     features = fused.features
     reputation = features.get("reputation")
     technique = features.get("impersonation_technique")
@@ -219,6 +222,9 @@ def parse_verdict(content: str) -> AiVerdict:
 
 def check_guards(verdict: AiVerdict, fused: FusedEvidence, ids: dict[str, str], config: dict) -> None:
     """Safety checks the model cannot talk its way around."""
+    if fused.domain == "api":
+        from app.apisec import reasoning
+        return reasoning.check_guards(verdict, fused, ids, config)
     if any(cited not in ids for cited in verdict.cited_evidence):
         raise AiError("guard_unknown_evidence")
     if verdict.recommended_action.value not in config["consistency"][verdict.risk.value]:
@@ -260,6 +266,10 @@ def _add(total: int | None, extra) -> int | None:
 
 def decide_ai(fused: FusedEvidence, client=ollama_chat, config: dict | None = None) -> AiOutcome:
     config = {**settings(), **(config or {})}
+    schema = VERDICT_SCHEMA
+    if fused.domain == "api":  # its own prompt and answer schema; the rest of the loop is shared
+        from app.apisec import reasoning
+        config["prompt_version"], schema = config["api_prompt_version"], reasoning.VERDICT_SCHEMA
     baseline = decide_baseline(fused)
     visible, ids = build_input(fused)
     messages = [
@@ -274,7 +284,7 @@ def decide_ai(fused: FusedEvidence, client=ollama_chat, config: dict | None = No
 
     for _ in range(config["attempts"]):
         try:
-            content, usage = client(config, messages, VERDICT_SCHEMA)
+            content, usage = client(config, messages, schema)
             prompt_tokens = _add(prompt_tokens, usage.get("prompt_tokens"))
             output_tokens = _add(output_tokens, usage.get("output_tokens"))
             decision = verdict_to_decision(content, fused, ids, config)
@@ -312,7 +322,7 @@ def ai_status() -> dict:
     config = settings()
     info = {
         "model": config["model"], "base_url": config["base_url"], "prompt_version": config["prompt_version"],
-        "options": config["options"], "keep_alive": config["keep_alive"],
+        "api_prompt_version": config.get("api_prompt_version"), "options": config["options"], "keep_alive": config["keep_alive"],
         "reachable": False, "model_present": False, "installed": [], "loaded": [], "stats": dict(STATS),
     }
     try:
