@@ -1,0 +1,10 @@
+{
+  "version": "1.0",
+  "note": "Access logs the API module reads (Phase 28a). Paths are inside the container: docker-compose.yml mounts ./logs read-only at /logs. format: combined (nginx and Apache default) or json (one API record per line). start_at: end (only lines written after the first pass) or start (the whole file). n8n calls POST /apisec/poll every minute.",
+  "sources": [
+    {"name": "web", "path": "/logs/access.log", "format": "combined", "start_at": "end"}
+  ],
+  "batch_size": 500,
+  "max_lines_per_poll": 5000,
+  "max_line_bytes": 16384
+}

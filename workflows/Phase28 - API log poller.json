@@ -1,0 +1,216 @@
+{
+  "name": "Phase28 - API log poller",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "7a28a000-0a28-4b28-9a28-000000000001",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "api-poll",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "7a28a000-0a28-4b28-9a28-000000000002",
+      "name": "Webhook (manual test)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        120
+      ],
+      "webhookId": "7a28a000-0a28-4b28-9a28-000000000099"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/apisec/poll",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "7a28a000-0a28-4b28-9a28-000000000003",
+      "name": "Poll access logs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per client the API module did not allow, from every log source of this pass.\n// 'client' is the address the gateway needs to act on; n8n keeps no execution data for this workflow.\nconst verdicts = ($json.sources || []).flatMap(source => source.verdicts || []);\nreturn verdicts.map(v => ({ json: {\n  client: v.client, client_ref: v.client_ref, final_action: v.final_action, execution: v.execution,\n  queue: v.queue, risk: v.risk, signals: v.signals, owasp: v.owasp, approval: v.approval\n} }));"
+      },
+      "id": "7a28a000-0a28-4b28-9a28-000000000004",
+      "name": "One item per client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.final_action }}",
+              "rightValue": "QUARANTINE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.final_action }}",
+              "rightValue": "BLOCK",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "7a28a000-0a28-4b28-9a28-000000000005",
+      "name": "Contain now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        840,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7a28a000-0a28-4b28-9a28-000000000006",
+      "name": "Rate-limit or block at the gateway",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7a28a000-0a28-4b28-9a28-000000000007",
+      "name": "Analyst console (REVIEW or ALERT)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Poll access logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (manual test)": {
+      "main": [
+        [
+          {
+            "node": "Poll access logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll access logs": {
+      "main": [
+        [
+          {
+            "node": "One item per client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per client": {
+      "main": [
+        [
+          {
+            "node": "Contain now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contain now?": {
+      "main": [
+        [
+          {
+            "node": "Rate-limit or block at the gateway",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Analyst console (REVIEW or ALERT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

@@ -146,6 +146,8 @@ def rotate(store, reason: str = "manual") -> dict:
         privacy.reset_key_cache()
         new_id = privacy.make_key(secret, "file").key_id
         store.record_system("key_rotated", {"from": old_id, "to": new_id, "reason": reason})
+        from app.apisec import collect  # the API windows are keyed with the old key: they can no longer be matched
+        collect.reset_windows()
         return {"from": old_id, "to": new_id, "reason": reason}
 
 
@@ -196,6 +198,9 @@ def run(store=None, dry_run: bool = False) -> dict:
         else:
             result["notes"].append("the key does not come from a key file, so it was not rotated")
         result["pruned"] = store.prune_tables(table_days(config), dry_run)
+        if not dry_run:
+            from app.apisec import collect
+            result["api_window_keys_expired"] = collect.expire_windows()
         return result
 
 

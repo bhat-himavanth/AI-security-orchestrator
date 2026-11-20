@@ -46,10 +46,16 @@ def windows(config: dict) -> Windows:
 
 
 def reset_windows() -> None:
-    """Forget all counters (tests, and after a change of the window settings)."""
+    """Forget all counters (tests, after a change of the window settings, and after a key rotation)."""
     global _windows
     with _setup:
         _windows = None
+
+
+def expire_windows() -> int:
+    """Drop window keys idle for one window length; returns how many. Nothing to do before the first batch."""
+    with _setup:
+        return _windows.expire() if _windows is not None else 0
 
 
 def _networks(entries: list[str]) -> list:
@@ -264,6 +270,7 @@ def ingest(batch: ApiBatch, mode=None, policy_mode=None, config: dict | None = N
     summary = {"batch_ref": batch_ref, "source": _slug(batch.source), "records": len(batch.records), "clients": len(results),
                "notable": len(verdicts), "ai_calls": sum(item["governed"].outcome.route.ai_called for item in results), "by_final_action": dict(sorted(by_action.items())), "signals": dict(sorted(by_signal.items()))}
     audit = get_store().record_api_batch(summary)
+    expire_windows()
     verdicts.sort(key=lambda item: -item["risk"])
     return {**summary, "allowed": by_action.get("ALLOW", 0), "verdicts": verdicts, "audit": audit}
 

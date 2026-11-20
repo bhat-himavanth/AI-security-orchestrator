@@ -7,8 +7,10 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from app.apisec import collect as api_collect
+from app.apisec import poller as api_poller
 from app.apisec.records import ApiBatch
 from app.adaptive import AdaptiveOutcome, Mode, analyze_adaptive, decide_adaptive, reset_stats, stats_report
 from app.aggregator import AggregatorError, score_event
@@ -402,6 +404,30 @@ def ingest_api(batch: ApiBatch, mode: Mode | None = None, policy_mode: PolicyMod
         return api_collect.ingest(batch, mode, policy_mode)
     except PrivacyError:
         raise HTTPException(status_code=500, detail="export blocked by the privacy check")
+
+
+class PollRequest(BaseModel):
+    sources: list[str] | None = None  # the names in data/api_poller.json; none means all
+
+
+@app.post("/apisec/poll")
+def apisec_poll(request: PollRequest | None = None, mode: Mode | None = None):
+    """One pass over the access logs of data/api_poller.json: new complete lines go to the API module (n8n, every minute)."""
+    try:
+        return api_poller.poll_once(names=(request.sources if request else None), mode=mode)
+    except api_poller.PollError as error:
+        raise HTTPException(status_code=409 if "already running" in str(error) else 400, detail=str(error))
+    except PrivacyError:
+        raise HTTPException(status_code=500, detail="export blocked by the privacy check")
+
+
+@app.get("/apisec/poll/status")
+def apisec_poll_status():
+    """The log sources, their size, how far each was read, and the counters. No log content."""
+    try:
+        return api_poller.status()
+    except api_poller.PollError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/apisec/status")

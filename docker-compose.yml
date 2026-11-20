@@ -12,6 +12,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./backend/app:/code/app
+      - ${API_LOG_DIR:-./logs}:/logs:ro   # access logs for the API poller (Phase 28a), read only
 
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
