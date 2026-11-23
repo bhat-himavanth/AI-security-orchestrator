@@ -33,7 +33,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
-from app import adaptive, ai, attack, experiment, finaleval, finalreport, policy, privacy, retention, sandbox, textclf
+from app import adaptive, advice, ai, attack, experiment, finaleval, finalreport, policy, privacy, retention, sandbox, textclf
 from app.apisec import collect as api_collect, poller as api_poller
 from app.apisec.tags import tag_signals
 from app.audit import MAX_LIMIT, analyst_auth_off, get_store, load_config as audit_config
@@ -411,6 +411,10 @@ def queue_view(store, pending: list[dict], limit: int = QUEUE_SHOWN, offset: int
             found_entries = store.entries("decision", item["record_ref"], 0, 1)
             entry = found_entries[0] if found_entries else None
         rows.append({**item, "evidence": evidence_of(entry, found), "evidence_read": offset <= number < offset + limit})
+    shown = [row["record_ref"] for row in rows if row["evidence_read"]]
+    notes = safely(lambda: advice.latest_for(shown), {})  # Phase 28c: the AI advice already asked for, shown beside the item
+    for row in rows:
+        row["advice"] = notes.get(row["record_ref"]) if row["evidence_read"] else None
     return rows
 
 

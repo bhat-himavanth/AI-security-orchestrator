@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "note": "Thresholds are heuristics chosen by reasoning, not tuned on data. Phase 14 measures them. Set mode to baseline_only or ai_always for ablation runs.",
-  "mode": "adaptive",
+  "mode": "baseline_only",
   "ai_queue_timeout_seconds": 5,
   "assumed_ai_ms": 30000,
   "rules": [

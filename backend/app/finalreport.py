@@ -1,7 +1,8 @@
-"""The final evaluation of both use cases (Phase 28b), from results already stored: nothing is run again here.
+"""The final evaluation of both use cases (Phase 28b, 28c), from results already stored: nothing is run again here.
 
-    python -m app.finalreport                   build the report from the latest mail run and the API results
+    python -m app.finalreport                   build the report from the largest mail run and the API results
     python -m app.finalreport --mail-run NAME   a given mail run (Phase 20: python -m app.finaleval collect NAME ...)
+    python -m app.finalreport --apply           also set who decides grey items from answers 2 and 3 (routing files, audit log)
 
 It reads:
   mail   a stored run of the final mail evaluation (data/eval/final/NAME.*), analysed at two operating points
@@ -15,23 +16,35 @@ and answers the two questions Phase 27 left open, each with a rule written down 
   2. Should the local AI keep giving a second opinion on API clients?
      Yes only if, in the AI checks, it settled at least a quarter of the benign clients without a person and lowered
      no attack to an alert.
+  3. Should the local AI decide the grey links of the mail and URL checks (Phase 28c, the same rule as question 2)?
+     Yes only if, in the link AI checks (app/linkcheck.py, real labelled links), it settled at least a quarter of the
+     benign links without a person and lowered no phishing link below REVIEW.
+
+With --apply, an answer that is decided sets the routing mode: "adaptive" (the AI gets the grey items) when the AI is
+kept, "baseline_only" (the rules decide, a person gets the grey items) when it is not. Each change is written to the
+audit log as a routing_changed entry. Whatever the mode, an AI containment waits for approval and an AI "harmless" on
+an item the rules sent to a person still goes to a person (policy.json, Phase 28c).
 
 The report goes to data/eval/final-report.json and is printed as text. It holds counts, rates and names only.
 """
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app import finaleval
 from app.apisec import evaluate
+from app.audit import get_store
 from app.dataset import eval_dir
+from app.intel.paths import DATA_DIR
 
 CUTOFF_NEW = 0.075
 MAX_FALSE_ALARM_RISE = 0.002
 MIN_RECALL_GAIN = 0.01
 MIN_SETTLED_SHARE = 0.25
+ROUTING_FILES = {"api_ai": "api_routing.json", "links_ai": "routing.json"}  # question -> the routing file its answer sets
 
 # (label, results file now, results file with the lower cut-off, why it counts)
 API_SETS = [
@@ -112,28 +125,67 @@ def cutoff_question() -> dict:
     return {"pairs": pairs, "missing": [], "answer": "lower the cut-off to 0.075" if ok else "keep the cut-off at 0.2", "adopt": ok, "why": why}
 
 
-def ai_question() -> dict:
-    """Question 2, from the AI checks (aicheck.py)."""
+def ai_checks(links: bool) -> list[dict]:
+    """The stored AI checks: ai-links-*.json from app/linkcheck.py, or the API ones (ai-*.json) from app/apisec/aicheck.py."""
     checks = []
     for file in sorted(evaluate.results_dir().glob("ai-*.json")):
+        if file.stem.startswith("ai-links-") != links:
+            continue
         data = json.loads(file.read_text())
         s = data["summary"]
         checks.append({"file": file.stem, "dataset": data["dataset"], "model": data.get("model"), "cases": s["cases"],
                        "benign": s["benign_cases"], "settled": s["benign"]["settled"], "contained_benign": s["benign"]["contained"],
                        "attacks": s["attack_cases"], "lowered": s["attack"]["lowered"], "fallbacks": s["fallbacks"],
-                       "agrees_with_rules": s["agrees_with_rules"], "mean_seconds": s["latency_s"]["mean"]})
+                       "agrees_with_rules": s["agrees_with_rules"], "mean_seconds": s["latency_s"]["mean"], "after_policy": s.get("after_policy")})
+    return checks
+
+
+def ai_question(links: bool = False) -> dict:
+    """Question 2 (API clients) or 3 (links): the same rule on the AI checks of that use case."""
+    checks = ai_checks(links)
+    what = "links" if links else "clients"
+    keep_text = "keep the AI deciding grey links" if links else "keep the AI second opinion for API clients"
+    drop_text = "switch the deciding AI off for links (the rules decide, a person gets the grey ones)" if links else \
+        "switch the AI second opinion for API clients off"
     if not checks:
-        return {"checks": [], "answer": None, "why": "No AI check stored: run app.apisec.aicheck (Phase 27 guide, part C2)."}
+        hint = "app.linkcheck DATASET (Phase 28c guide)" if links else "app.apisec.aicheck (Phase 27 guide, part C2)"
+        return {"checks": [], "answer": None, "keep": None, "why": f"No AI check stored: run {hint}."}
     benign = sum(check["benign"] for check in checks)
     settled = sum(check["settled"] for check in checks)
     lowered = sum(check["lowered"] for check in checks)
     share = settled / benign if benign else 0.0
     keep = share >= MIN_SETTLED_SHARE and lowered == 0
-    why = (f"Benign clients settled without a person: {settled} of {benign} ({share:.0%}, needed {MIN_SETTLED_SHARE:.0%}); "
-           f"attacks lowered to an alert: {lowered}. Mean time per answer: "
+    why = (f"Benign {what} settled without a person: {settled} of {benign} ({share:.0%}, needed {MIN_SETTLED_SHARE:.0%}); "
+           f"{'phishing links' if links else 'attacks'} lowered: {lowered}. Mean time per answer: "
            + ", ".join(f"{check['dataset']} {check['mean_seconds']} s" for check in checks) + ".")
     return {"checks": checks, "settled_share": round(share, 3), "lowered": lowered, "keep": keep,
-            "answer": "keep the AI second opinion for API clients" if keep else "switch the AI second opinion for API clients off", "why": why}
+            "answer": keep_text if keep else drop_text, "why": why}
+
+
+def apply(report: dict, data_dir: Path | None = None) -> list[dict]:
+    """Set the routing mode of each decided AI question; return the changes (none when a file already has that mode)."""
+    data_dir = data_dir or DATA_DIR
+    changes = []
+    for question, filename in ROUTING_FILES.items():
+        keep = report[question].get("keep")
+        if keep is None:
+            continue
+        path = data_dir / filename
+        old_text = path.read_text(encoding="utf-8")
+        old = json.loads(old_text)["mode"]
+        new = "adaptive" if keep else "baseline_only"
+        if old == new:
+            continue
+        # replace the one top-level "mode" value as text, so the rest of the file keeps its layout and comments-as-keys
+        new_text = re.sub(r'^(  "mode": )"[a-z_]+"', rf'\1"{new}"', old_text, count=1, flags=re.M)
+        if json.loads(new_text)["mode"] != new:
+            raise RuntimeError(f"could not set the mode in {filename}")
+        path.write_text(new_text, encoding="utf-8")
+        change = {"file": filename, "from": old, "to": new, "question": question, "why": report[question]["why"][:300],
+                  "report_created": report["created"]}
+        get_store().record_system("routing_changed", change)
+        changes.append(change)
+    return changes
 
 
 def score_part() -> list[dict]:
@@ -145,14 +197,21 @@ def score_part() -> list[dict]:
     return rows
 
 
-def latest_mail_run() -> str | None:
+def largest_mail_run() -> str | None:
+    """The stored mail run with the most messages (the evaluation run, not a small demo made after it); newest on a tie."""
     folder = finaleval.final_dir()
-    metas = sorted(folder.glob("*.meta.json"), key=lambda path: path.stat().st_mtime) if folder.exists() else []
-    return metas[-1].name[: -len(".meta.json")] if metas else None
+    runs = []
+    for path in folder.glob("*.meta.json") if folder.exists() else []:
+        try:
+            used = json.loads(path.read_text()).get("used") or 0
+        except ValueError:
+            continue
+        runs.append((used, path.stat().st_mtime, path.name[: -len(".meta.json")]))
+    return max(runs)[2] if runs else None
 
 
 def mail_part(name: str | None) -> dict | None:
-    name = name or latest_mail_run()
+    name = name or largest_mail_run()
     if not name:
         return None
     meta, records = finaleval.load(name)
@@ -176,6 +235,7 @@ def build(mail_run: str | None = None) -> dict:
         "api": api_part(),
         "cutoff": cutoff_question(),
         "api_ai": ai_question(),
+        "links_ai": ai_question(links=True),
         "learned_score": score_part(),
     }
     path = report_path()
@@ -215,6 +275,16 @@ def text(report: dict) -> str:
         lines.append(f"  {check['dataset']:<8} {check['cases']} cases: benign settled {check['settled']} of {check['benign']}, attacks lowered {check['lowered']} "
                      f"of {check['attacks']}, agrees with the rules {check['agrees_with_rules']}, mean {check['mean_seconds']} s")
     lines.append(f"  answer: {ai['answer'] or 'not decided'}. {ai['why']}")
+    links = report["links_ai"]
+    lines += ["", "QUESTION 3: the deciding AI for grey links (mail and URL checks)"]
+    for check in links["checks"]:
+        lines.append(f"  {check['dataset']:<20} {check['cases']} cases: benign settled {check['settled']} of {check['benign']}, phishing lowered "
+                     f"{check['lowered']} of {check['attacks']}, agrees with the rules {check['agrees_with_rules']}, mean {check['mean_seconds']} s")
+        if check.get("after_policy"):
+            after = check["after_policy"]
+            lines.append(f"  {'':<20} after the policy: phishing kept {after['attack']['kept']} (raised above the rules {after['phishing_raised_above_rules']}), "
+                         f"benign settled {after['benign']['settled']}, sent for approval {after['benign_sent_for_approval']}")
+    lines.append(f"  answer: {links['answer'] or 'not decided'}. {links['why']}")
     if report["learned_score"]:
         lines += ["", "LEARNED API SCORE (Phase 27, not used live)"]
         for row in report["learned_score"]:
@@ -224,11 +294,18 @@ def text(report: dict) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--mail-run", help="the stored mail run to use (default: the newest)")
+    parser.add_argument("--mail-run", help="the stored mail run to use (default: the one with the most messages)")
+    parser.add_argument("--apply", action="store_true", help="set the routing modes from answers 2 and 3 and log the change")
     args = parser.parse_args(argv)
     report = build(args.mail_run)
     print(text(report))
     print(f"\nsaved {report_path()}")
+    if args.apply:
+        changes = apply(report)
+        for change in changes:
+            print(f"routing: {change['file']} {change['from']} -> {change['to']} (written to the audit log)")
+        if not changes:
+            print("routing: nothing to change (every decided answer already matches its routing file)")
     return 0
 
 

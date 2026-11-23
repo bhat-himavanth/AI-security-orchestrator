@@ -63,6 +63,26 @@
       "when": {"decision.decided_by": {"eq": "baseline_fallback"}},
       "note": "ai_unavailable_baseline_used",
       "why": "The AI could not answer, so the baseline decision stands."
+    },
+    {
+      "id": "ai_contain_needs_approval",
+      "when": {"decision.decided_by": {"eq": "local_ai"}, "decision.recommended_action": {"in": ["QUARANTINE", "BLOCK"]}},
+      "require_approval": true,
+      "queue": "approval",
+      "why": "Phase 28c: the AI proposes, a person approves. A containment the AI asked for waits for an analyst, with the AI's reason beside it."
+    },
+    {
+      "id": "ai_cannot_dismiss_review",
+      "when": {"decision.decided_by": {"eq": "local_ai"}, "decision.recommended_action": {"in": ["ALLOW", "ALERT"]}, "baseline.recommended_action": {"eq": "REVIEW"}},
+      "set_action": "REVIEW",
+      "queue": "analyst_review",
+      "why": "Phase 28c: the rules sent this to a person. The AI thinks it is harmless; the person decides, with that view in front of them."
+    },
+    {
+      "id": "ai_cannot_dismiss_alert",
+      "when": {"decision.decided_by": {"eq": "local_ai"}, "decision.recommended_action": {"eq": "ALLOW"}, "baseline.recommended_action": {"eq": "ALERT"}},
+      "set_action": "ALERT",
+      "why": "Phase 28c: the AI may not make an alert of the rules disappear. It stays an alert."
     }
   ]
 }

@@ -85,9 +85,9 @@ def main() -> int:
     print("--- the rules")
     reset_state()
     ai_block = evaluate_policy(decision("BLOCK", 0.9, "local_ai"))
-    check("the AI alone cannot BLOCK: it becomes QUARANTINE and runs, because quarantine can be released",
-          ai_block.final_action == Action.QUARANTINE and ai_block.changed and ai_block.rules_fired == ["ai_cannot_block_alone"]
-          and ai_block.execution == "automatic" and ai_block.reversible)
+    check("the AI alone cannot BLOCK: it becomes QUARANTINE, and since Phase 28c it waits for approval",
+          ai_block.final_action == Action.QUARANTINE and ai_block.changed and ai_block.rules_fired == ["ai_cannot_block_alone", "ai_contain_needs_approval"]
+          and ai_block.execution == "pending_approval" and ai_block.queue == "approval" and ai_block.reversible)
     certain = evaluate_policy(CERTAIN, CERTAIN)
     check("a BLOCK backed by a rule-based known threat stays BLOCK and runs automatically",
           certain.final_action == Action.BLOCK and not certain.changed and certain.execution == "automatic" and not certain.reversible)
@@ -202,7 +202,7 @@ def main() -> int:
     greedy = decide_governed(fused_for("middle"), ai_client=FakeAi(risk="CRITICAL", recommended_action="BLOCK", confidence=0.95))
     check("end to end: when the model asks for BLOCK on its own, the policy limits it to QUARANTINE",
           greedy.outcome.decision.recommended_action == Action.BLOCK and greedy.policy.final_action == Action.QUARANTINE
-          and greedy.policy.changed and greedy.policy.rules_fired == ["ai_cannot_block_alone"])
+          and greedy.policy.changed and greedy.policy.rules_fired == ["ai_cannot_block_alone", "ai_contain_needs_approval"])
     down = decide_governed(fused_for("middle"), ai_client=FakeAi(fail="connection"))
     check("end to end: when the AI is down the baseline decision stands and is flagged", down.policy.degraded and down.policy.final_action == Action.REVIEW)
     reset_state()
@@ -237,4 +237,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from app.assurance import routing_mode
+    with routing_mode("adaptive"):  # these tests are about the adaptive router, whatever mode is installed
+        sys.exit(main())

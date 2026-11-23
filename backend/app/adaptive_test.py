@@ -82,7 +82,7 @@ class SlowModule(SecurityModule):
 
 def main() -> int:
     os.environ["INTEL_ENABLED"] = "false"  # tests must not depend on downloaded feed data
-    config = load_data("routing.json")
+    config = adaptive.load_data("routing.json")  # the routing file as the router reads it (pinned to adaptive when run as a test)
 
     print("--- the routing file")
     validate_routing(config)
@@ -256,4 +256,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from app.assurance import routing_mode
+    with routing_mode("adaptive"):  # these tests are about the adaptive router, whatever mode is installed
+        sys.exit(main())

@@ -7,8 +7,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app import advice
 from app.apisec import collect as api_collect
 from app.apisec import poller as api_poller
 from app.apisec.records import ApiBatch
@@ -17,6 +18,7 @@ from app.aggregator import AggregatorError, score_event
 from app.ai import AiError, AiOutcome, ai_status, decide_ai, unload_model
 from app.attack import AttackError, TagRequest, analyze_event as attack_event, audit_summary, overview as attack_overview, tag_request
 from app.audit import (
+    ANALYST_PATTERN,
     AuditError,
     DecideRequest,
     FeedbackRequest,
@@ -485,6 +487,32 @@ def approvals_get(approval_id: str):
 @app.post("/approvals/{approval_id}/decide", dependencies=[Depends(require_analyst_action)])
 def approvals_decide(approval_id: str, request: DecideRequest):
     return get_store().decide_approval(approval_id, request.decision, request.analyst, request.note)
+
+
+class AdviceRequest(BaseModel):
+    analyst: str = Field(pattern=ANALYST_PATTERN)
+    refresh: bool = False  # ask again even when advice is stored
+
+
+@app.post("/advice/{record_ref}", dependencies=[Depends(require_analyst_action)])
+def advice_ask(record_ref: str, request: AdviceRequest):
+    """Phase 28c: the local AI's view of a waiting item (verdict, suggested action, reason, what to check). It never decides.
+    Made only when asked, stored in the audit log, and returned from there the next time."""
+    if not record_ref.startswith("ev_") or len(record_ref) > 40:
+        raise HTTPException(status_code=400, detail="not a record reference")
+    try:
+        return advice.advise(record_ref, request.analyst, request.refresh)
+    except advice.AdviceError as error:
+        raise HTTPException(status_code=error.status, detail=error.detail)
+
+
+@app.get("/advice/{record_ref}")
+def advice_get(record_ref: str):
+    """The stored advice for one record, if any was made."""
+    found = advice.stored(record_ref)
+    if not found:
+        raise HTTPException(status_code=404, detail="no advice made for this record")
+    return found
 
 
 @app.post("/feedback", dependencies=[Depends(require_analyst_action)])

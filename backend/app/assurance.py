@@ -64,6 +64,26 @@ def reset_state() -> None:
 
 
 @contextlib.contextmanager
+def routing_mode(mode: str = "adaptive"):
+    """Run the link router in one mode whatever routing.json says. For the tests of the router and the policy themselves:
+    the installed mode is chosen by evidence (python -m app.finalreport --apply, Phase 28c) and may be baseline_only."""
+    from app import adaptive
+    original = adaptive.load_data
+
+    def pinned(filename: str) -> dict:
+        data = original(filename)
+        if filename == "routing.json":
+            data["mode"] = mode
+        return data
+
+    adaptive.load_data = pinned
+    try:
+        yield
+    finally:
+        adaptive.load_data = original
+
+
+@contextlib.contextmanager
 def isolated(folder: Path):
     """Point the application at a throw-away audit database, token and key, with no feeds, no domain look-ups, no sandbox and no AI."""
     set_values = {"AUDIT_DB_FILE": str(folder / "audit.db"), "AUDIT_TOKEN_FILE": str(folder / "api.token"), "PRIVACY_KEY_FILE": str(folder / "privacy.key"),
@@ -411,7 +431,7 @@ def expiry_check(results: Results, folder: Path) -> None:
 def failsafe_checks(api: Api, results: Results) -> None:
     area = "Fail-safe"
     grey = "https://t.co/q2phh6b"
-    answer = api.client.post("/analyze/adaptive", json={"event_id": "FS-1", "payload": {"url": grey, "domain_age_days": 2}})
+    answer = api.client.post("/analyze/adaptive", json={"event_id": "FS-1", "payload": {"url": grey, "domain_age_days": 2}}, params={"mode": "adaptive"})
     outcome = answer.json()["outcome"]
     results.add("F1", area, "If the local AI cannot answer, the rules decide and the answer says so", answer.status_code == 200 and outcome["route"]["ai_called"] and outcome["ai"]["status"] == "fallback"
                 and outcome["decision"]["decided_by"] == "baseline_fallback" and outcome["decision"]["recommended_action"] == outcome["baseline"]["recommended_action"],

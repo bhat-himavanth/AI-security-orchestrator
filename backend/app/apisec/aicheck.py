@@ -63,9 +63,10 @@ def reservoir(pool: list, seen: int, want: int, item, draw: random.Random) -> No
 
 
 def judge_answer(attack: bool, action: str) -> str:
+    """API actions (ALERT, REVIEW, QUARANTINE) and, for links (Phase 28c), ALLOW and BLOCK as well."""
     if attack:
-        return "kept" if action in ("REVIEW", "QUARANTINE") else "lowered"
-    return {"ALERT": "settled", "REVIEW": "to_person", "QUARANTINE": "contained"}.get(action, "other")
+        return "kept" if action in ("REVIEW", "QUARANTINE", "BLOCK") else "lowered"
+    return {"ALLOW": "settled", "ALERT": "settled", "REVIEW": "to_person", "QUARANTINE": "contained", "BLOCK": "contained"}.get(action, "other")
 
 
 def ask(found: dict, client=None, progress=print) -> list[dict]:
@@ -108,7 +109,7 @@ def summarize(rows: list[dict]) -> dict:
         "attack": {"kept": count(True, "kept"), "lowered": count(True, "lowered"), "fallback": count(True, "fallback")},
         "benign": {"settled": count(False, "settled"), "to_person": count(False, "to_person"), "contained": count(False, "contained"),
                    "fallback": count(False, "fallback")},
-        "persons_saved": sum(1 for row in answered if row["ai"] == "ALERT"),
+        "persons_saved": sum(1 for row in answered if row["ai"] in ("ALERT", "ALLOW")),
         "agrees_with_rules": sum(1 for row in answered if row["ai"] == row["rules"]),
         "latency_s": {"mean": round(statistics.mean(latencies) / 1000, 1) if latencies else None,
                       "median": round(statistics.median(latencies) / 1000, 1) if latencies else None,
@@ -124,7 +125,7 @@ def show(report: dict) -> None:
     print(f"  answered {s['answered']}, fallbacks {s['fallbacks']} {s['failure_codes'] or ''}")
     print(f"  attacks: kept for a person or contained {s['attack']['kept']}, lowered to an alert {s['attack']['lowered']}, fallback {s['attack']['fallback']}")
     print(f"  benign:  settled as an alert {s['benign']['settled']}, still to a person {s['benign']['to_person']}, "
-          f"wrongly rate-limited {s['benign']['contained']}, fallback {s['benign']['fallback']}")
+          f"wrongly contained {s['benign']['contained']}, fallback {s['benign']['fallback']}")
     print(f"  a person saved on {s['persons_saved']} of {s['cases']} cases; agrees with the rules on {s['agrees_with_rules']} of {s['answered']} answers")
     print(f"  time per case: mean {s['latency_s']['mean']} s, median {s['latency_s']['median']} s, max {s['latency_s']['max']} s; "
           f"tokens per answer: {s['tokens_mean']['prompt']} in, {s['tokens_mean']['output']} out")

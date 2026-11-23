@@ -178,7 +178,9 @@ def main() -> int:
           and ai_allow_over_quarantine.rules_fired == ["ai_downgrade_needs_review"])
     check("an AI ALERT over a rules BLOCK becomes REVIEW", evaluate_policy(decision("ALERT"), decision("BLOCK", "baseline_rules")).final_action == Action.REVIEW)
     check("an AI ALLOW over a rules ALLOW stays ALLOW", evaluate_policy(decision("ALLOW"), decision("ALLOW", "baseline_rules")).final_action == Action.ALLOW)
-    check("an AI ALLOW over a rules REVIEW stays ALLOW (REVIEW is not disruptive)", evaluate_policy(decision("ALLOW"), decision("REVIEW", "baseline_rules")).final_action == Action.ALLOW)
+    over_review = evaluate_policy(decision("ALLOW"), decision("REVIEW", "baseline_rules"))
+    check("an AI ALLOW over a rules REVIEW goes to a person (Phase 28c: the AI cannot dismiss a review)",
+          over_review.final_action == Action.REVIEW and over_review.queue == "analyst_review" and over_review.rules_fired == ["ai_cannot_dismiss_review"])
     check("an AI QUARANTINE over a rules QUARANTINE is unchanged", evaluate_policy(decision("QUARANTINE"), decision("QUARANTINE", "baseline_rules")).final_action == Action.QUARANTINE)
     check("a rules decision is never touched by this rule", evaluate_policy(decision("ALLOW", "baseline_rules"), decision("QUARANTINE", "baseline_rules")).rules_fired == [])
     check("a fallback decision is never touched by this rule", "ai_downgrade_needs_review" not in evaluate_policy(decision("ALLOW", "baseline_fallback"), decision("QUARANTINE", "baseline_rules")).rules_fired)

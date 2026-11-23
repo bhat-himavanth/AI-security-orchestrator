@@ -57,7 +57,9 @@ ACTION_STATUS = {"action_planned": "planned", "action_executed": "executed", "ac
 APPROVAL_KINDS = {"approval_requested": "pending", "approval_expired": "expired"}
 TERMINAL_APPROVALS = {"approved", "rejected", "resolved", "expired"}
 TERMINAL_ACTIONS = {"executed", "released", "failed"}
-SYSTEM_KINDS = {"key_rotated", "key_destroyed", "retention_pruned"}  # written by the program itself, never by a caller
+SYSTEM_KINDS = {"key_rotated", "key_destroyed", "retention_pruned", "routing_changed"}  # written by the program itself, never by a caller
+ADVICE_KEYS = {"record_ref", "asked_by", "for_action", "status", "verdict", "suggested_action", "reason", "checks", "confidence", "cited_signals",
+               "failures", "model", "prompt_version", "latency_ms", "prompt_tokens", "output_tokens"}  # Phase 28c: what one piece of AI advice may hold
 
 
 class AuditError(Exception):
@@ -438,6 +440,14 @@ class AuditStore:
         """One entry per batch of API requests: how many requests and clients, and how they were decided. No address, path or token."""
         with self._tx() as conn:
             seq, digest = self._append(conn, "api_batch", payload["batch_ref"], payload)
+        return {"seq": seq, "hash": digest}
+
+    def record_advice(self, record_ref: str, payload: dict) -> dict:
+        """AI advice on a waiting item (Phase 28c): what the model suggested and why, never a decision. Checked text only (advice.py)."""
+        if set(payload) - ADVICE_KEYS or payload.get("record_ref") != record_ref:
+            raise AuditError(422, "not an advice entry")
+        with self._tx() as conn:
+            seq, digest = self._append(conn, "ai_advice", record_ref, payload)
         return {"seq": seq, "hash": digest}
 
     def record_mailbox_action(self, message_ref: str, verdict: str, action: str, done: bool) -> dict:
