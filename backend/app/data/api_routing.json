@@ -1,7 +1,7 @@
 {
   "version": "1.1",
-  "note": "Routing of API clients (Phase 27). The local AI gives a second opinion only on clients the rules would send to a person (REVIEW), at most max_ai_calls_per_batch per batch; certain, clean, alert-only and strong cases stay with the rules. Clients over the budget are decided by the rules.",
-  "mode": "adaptive",
+  "note": "Routing of API clients (Phase 27). The local AI gives a second opinion only on clients the rules would send to a person (REVIEW), at most max_ai_calls_per_batch per batch; certain, clean, alert-only and strong cases stay with the rules. Clients over the budget are decided by the rules. Phase 28b: the final evaluation found that the model settled none of the grey clients it saw, so the default mode is baseline_only; ?mode=adaptive on /ingest/api or /apisec/poll asks the AI for one batch, and \"mode\": \"adaptive\" here turns it back on for all.",
+  "mode": "baseline_only",
   "ai_layer": true,
   "max_ai_calls_per_batch": 2,
   "ai_queue_timeout_seconds": 5,

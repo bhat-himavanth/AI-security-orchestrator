@@ -5,6 +5,7 @@ This is a recommendation only: the policy engine (Phase 9) turns it into a final
 The same Decision shape will be produced by the AI in Phase 7, so the two can be compared directly.
 """
 import operator
+from contextlib import contextmanager
 from enum import Enum
 from typing import Any
 
@@ -43,6 +44,18 @@ class AttackType(str, Enum):
 
 LINK_ATTACK_TYPES = [item.value for item in AttackType if item != AttackType.API_ATTACK]
 RULE_FILES = {"url": "rules.json", "api": "api_rules.json"}
+_rules_override: dict[str, dict] = {}  # domain -> rules, for an experiment in this process only (evaluate.py --alert-cutoff)
+
+
+@contextmanager
+def rules_override(domain: str, rules: dict):
+    """Use these rules for one domain inside the block, instead of the rule file. Live traffic never calls this."""
+    validate_rules(rules)
+    _rules_override[domain] = rules
+    try:
+        yield
+    finally:
+        _rules_override.pop(domain, None)
 
 
 class Decision(BaseModel):
@@ -127,7 +140,7 @@ def validate_rules(rules: dict) -> None:
 
 
 def decide_baseline(fused: FusedEvidence, rules: dict | None = None) -> Decision:
-    rules = rules or load_data(RULE_FILES[fused.domain])
+    rules = rules or _rules_override.get(fused.domain) or load_data(RULE_FILES[fused.domain])
     validate_rules(rules)
 
     data = fused.model_dump(mode="json")

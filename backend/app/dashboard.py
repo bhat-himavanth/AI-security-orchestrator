@@ -18,6 +18,10 @@ feeds fresh, is the AI reachable, has the circuit breaker tripped), the queue of
 (how risky, which signals, whom it imitates, which ATT&CK technique), what the system did on its own, and an event lookup. Every other view
 stays; the analyst view is read from the same log and adds nothing to it.
 
+Phase 28b adds the API view (its own tab): batches and requests read, clients raised, final actions per day, OWASP API Top 10 and
+ATT&CK, the signals, who decided (rules or the AI) and the AI budget, the log poller and the 5-minute windows. The link views now count
+link decisions only. The evaluation view adds the stored API results (Phases 26 to 28b) and the final report.
+
 Phase 21b adds the rest of what the system holds: the pending items by age and kind, how people decided and how fast, analyst feedback,
 mailbox actions, ATT&CK tactics, activity by hour, the mail rules that fired, and the active policy, routing and mail rules (read-only).
 """
@@ -29,7 +33,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
-from app import adaptive, ai, attack, experiment, finaleval, policy, privacy, retention, sandbox, textclf
+from app import adaptive, ai, attack, experiment, finaleval, finalreport, policy, privacy, retention, sandbox, textclf
+from app.apisec import collect as api_collect, poller as api_poller
 from app.apisec.tags import tag_signals
 from app.audit import MAX_LIMIT, analyst_auth_off, get_store, load_config as audit_config
 from app.intel import store as intel_store, update as intel_update
@@ -119,6 +124,65 @@ def bucket(value: float | None, edges: list[tuple[str, float]], last: str) -> st
         if value < limit:
             return label
     return last
+
+
+def is_api(entry: dict) -> bool:
+    """An API client's decision (Phase 25): its target is a keyed client reference."""
+    return str(((entry["payload"].get("export") or {}).get("target") or {}).get("ref") or "").startswith("cl_")
+
+
+def api_summary(entries: list[dict], batches: list[dict], days: int) -> dict:
+    """The API view: what the batches read and how the raised clients were decided. Pseudonymous, as the log is."""
+    exports = [entry["payload"].get("export", {}) for entry in entries]
+    owasp, techniques, signals = {}, {}, {}
+    config = load_data("apisec.json")
+    for export in exports:
+        risky = [item["signal"] for item in export.get("signals", []) if item.get("direction") == "risk"]
+        for name in risky:
+            signals[name] = signals.get(name, 0) + 1
+        tags = tag_signals(risky, config)
+        for tag in tags["owasp"]:
+            owasp[f"{tag['id']} {tag['name']}"] = owasp.get(f"{tag['id']} {tag['name']}", 0) + 1
+        for tag in tags["attack"]:
+            techniques[f"{tag['id']} {tag['name']}"] = techniques.get(f"{tag['id']} {tag['name']}", 0) + 1
+    totals = {key: sum(batch["payload"].get(key, 0) for batch in batches) for key in ("records", "clients", "notable", "ai_calls")}
+    judged: dict = {}
+    for batch in batches:
+        for action, count in batch["payload"].get("by_final_action", {}).items():
+            judged[action] = judged.get(action, 0) + count
+    sources: dict = {}
+    for batch in batches:
+        row = sources.setdefault(batch["payload"].get("source") or "-", {"batches": 0, "records": 0, "notable": 0, "last": None})
+        row["batches"] += 1
+        row["records"] += batch["payload"].get("records", 0)
+        row["notable"] += batch["payload"].get("notable", 0)
+        row["last"] = batch["ts"]
+    routing = load_data("api_routing.json")
+    recent_rows = []
+    for entry in entries[-15:][::-1]:
+        export = entry["payload"].get("export", {})
+        risky = [item["signal"] for item in export.get("signals", []) if item.get("direction") == "risk"]
+        recent_rows.append({"ts": entry["ts"], "client_ref": export["target"]["ref"], "final_action": export.get("final_action"), "decided_by": export.get("decided_by"),
+                            "risk": export.get("combined_risk"), "signals": risky[:4], "owasp": [tag["id"] for tag in tag_signals(risky, config)["owasp"]]})
+    return {
+        "batches": len(batches), **totals, "raised": len(entries),
+        "last_batch": batches[-1]["ts"] if batches else None,
+        "judged_by_final": judged,
+        "by_final": count_by(exports, lambda e: e.get("final_action")),
+        "by_day": per_day([(e.get("day", ""), e.get("final_action", "")) for e in exports], days),
+        "by_decided_by": count_by(exports, lambda e: e.get("decided_by")),
+        "by_route": count_by(exports, lambda e: e.get("route")),
+        "by_execution": count_by(exports, lambda e: e.get("execution")),
+        "risk_histogram": risk_histogram([e["combined_risk"] for e in exports if isinstance(e.get("combined_risk"), (int, float))]),
+        "top_signals": top(dict(sorted(signals.items(), key=lambda pair: -pair[1])), 12),
+        "owasp": top(owasp, 10),
+        "attack": top(techniques, 10),
+        "sources": [{"source": name, **row} for name, row in sorted(sources.items(), key=lambda pair: -pair[1]["records"])],
+        "recent": recent_rows,
+        "routing": {"mode": routing.get("mode"), "ai_layer": routing.get("ai_layer"), "max_ai_calls_per_batch": routing.get("max_ai_calls_per_batch")},
+        "poller": safely(api_poller.status, {"sources": []}),
+        "window_keys": safely(lambda: api_collect.status().get("window_keys")),
+    }
 
 
 def decisions_summary(entries: list[dict], days: int) -> dict:
@@ -413,7 +477,9 @@ def analyst_view(store, approvals: dict, actions: list[dict], verify: dict, stat
 def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN, offset: int = 0) -> dict:
     store = get_store()
     status = store.status()
-    decisions = recent("decision", store, scan)
+    every = recent("decision", store, scan)
+    decisions = [entry for entry in every if not is_api(entry)]  # the link views count links only (Phase 28b)
+    api_decisions = [entry for entry in every if is_api(entry)]
     mail = recent("mail_verdict", store, scan)
     feedback = recent("feedback", store, 500)
     mailbox = recent("mailbox_action", store, 500)
@@ -426,6 +492,7 @@ def overview(days: int = 30, scan: int = DEFAULT_SCAN, queue: int = QUEUE_SHOWN,
         "days": days,
         "audit": {"status": status, "verify": verify},
         "decisions": decisions_summary(decisions, days),
+        "api": safely(lambda: api_summary(api_decisions, recent("api_batch", store, scan), days), {}),
         "mail": mail_summary(mail, days),
         "approvals": approvals,
         "analyst": safely(lambda: analyst_view(store, approvals, actions, verify, status, lay, queue, offset), {}),
@@ -481,7 +548,10 @@ def evaluation(run: str | None, point: str | None, reps: int) -> dict:
     assurance_file = finaleval.final_dir() / "assurance.json"
     assurance = json.loads(assurance_file.read_text(encoding="utf-8")) if assurance_file.exists() else None
     link_point = "flagged" if point in (None, "review_or_higher") else "blocked"
-    return {"runs": runs, "selected": chosen, "analysis": analysis, "assurance": assurance, "experiments": safely(lambda: experiment_summaries(link_point), []), "experiment_point": link_point}
+    final_file = finalreport.report_path()
+    final = safely(lambda: json.loads(final_file.read_text(encoding="utf-8")) if final_file.exists() else None)
+    return {"runs": runs, "selected": chosen, "analysis": analysis, "assurance": assurance, "experiments": safely(lambda: experiment_summaries(link_point), []), "experiment_point": link_point,
+            "api": safely(finalreport.api_part, {"datasets": [], "missing": []}), "final": final}
 
 
 @router.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)

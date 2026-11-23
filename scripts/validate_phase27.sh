@@ -55,7 +55,7 @@ ssrf='{"source":"validate27","records":[
  {"client_ip":"192.0.2.71","method":"POST","path":"/api/v1/webhooks","status":201,"body":{"url":"http://127.0.0.1:6379/"}},
  {"client_ip":"192.0.2.71","method":"POST","path":"/api/v1/webhooks","status":201,"body":{"url":"http://10.0.0.5:11211/"}}]}'
 echo "      asking the model about one grey client (up to a minute) ..."
-one=$(post "" "$ssrf")
+one=$(post "?mode=adaptive" "$ssrf")  # Phase 28b: the default is baseline_only
 echo "      answer: $(echo "$one" | jq -c '{ai_calls, verdicts: [.verdicts[] | {final_action, decided_by, signals}]}')"
 test_json "a grey client (REVIEW by the rules) gets one AI call" "$one" '.ai_calls == 1'
 if [ "$(echo "$one" | jq -r '.verdicts[0].decided_by')" = "local_ai" ]; then
@@ -70,7 +70,7 @@ three='{"source":"validate27","records":[
  {"client_ip":"192.0.2.73","method":"POST","path":"/api/v1/webhooks","status":201,"body":{"url":"http://169.254.169.254/latest/"}},
  {"client_ip":"192.0.2.74","method":"POST","path":"/api/v1/webhooks","status":201,"body":{"url":"http://169.254.169.254/latest/"}}]}'
 echo "      three grey clients in one batch (up to two minutes) ..."
-budget=$(post "" "$three")
+budget=$(post "?mode=adaptive" "$three")
 test_json "three grey clients in one batch: at most 2 AI calls (the budget), the third decided by the rules" "$budget" \
   '.ai_calls == 2 and ([.verdicts[] | select(.decided_by == "baseline_rules")] | length) == 1'
 

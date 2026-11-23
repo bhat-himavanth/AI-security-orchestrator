@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 
 from app import stats
@@ -41,6 +42,7 @@ from app.apisec.windows import Windows
 from app.ai import AiError
 from app.assurance import isolated
 from app.dataset import eval_dir
+from app.decision import rules_override
 from app.security_modules.utils import load_data
 
 BATCH = 500
@@ -91,7 +93,8 @@ def judge(name: str, path: str, limit: int | None, progress=print, inventory_dat
     def flush():
         if not batch:
             return
-        results, _ = collect.assess(batch, config=config, inventory=inventory, store=store, ai_client=no_ai, ai_budget=10 ** 9)
+        # adaptive, so the route shows who would go to the AI whatever the live default (baseline_only since Phase 28b)
+        results, _ = collect.assess(batch, mode="adaptive", config=config, inventory=inventory, store=store, ai_client=no_ai, ai_budget=10 ** 9)
         for item in results:
             policy, fused = item["governed"].policy, item["fused"]
             if keep:
@@ -184,21 +187,35 @@ def show(report: dict) -> None:
     print(f"  signals behind false alarms: {', '.join(f'{k} {v}' for k, v in list(report['signals_on_false_alarms'].items())[:6]) or '-'}")
 
 
+def alert_rules(cutoff: float) -> dict:
+    """The API rules with the ALERT cut-off (rule api_weak) moved: the Phase 28b experiment."""
+    rules = load_data("api_rules.json")
+    weak = next(rule for rule in rules["rules"] if rule["id"] == "api_weak")
+    weak["when"]["scores.combined_risk"]["gte"] = cutoff
+    return rules
+
+
+def alert_cutoff_now() -> float:
+    return next(rule for rule in load_data("api_rules.json")["rules"] if rule["id"] == "api_weak")["when"]["scores.combined_risk"]["gte"]
+
+
 def run_one(name: str, path: str | None, limit: int | None, label: str | None, inventory: str | None = None, skip: int = 0,
-            window: int | None = None) -> dict:
+            window: int | None = None, alert_cutoff: float | None = None) -> dict:
     source = Path(path) if path else raw_dir() / DEFAULT_PATHS[name]
     if not source.exists():
         raise SystemExit(f"{source} not found: download the dataset first (guide, part B) or give --path")
     print(f"{name}: reading {source}" + (f", skipping the first {skip:,}" if skip else "") + (f" (then {limit:,})" if limit else "")
           + (f", inventory {inventory}" if inventory else ""))
     inventory_data = json.loads(Path(inventory).read_text()) if inventory else None
-    with tempfile.TemporaryDirectory(prefix="apieval-") as folder, isolated(Path(folder)):
+    override = rules_override("api", alert_rules(alert_cutoff)) if alert_cutoff is not None else nullcontext()
+    with tempfile.TemporaryDirectory(prefix="apieval-") as folder, isolated(Path(folder)), override:
         report = measure(judge(name, str(source), limit, inventory_data=inventory_data, skip=skip, window=window))
     report["source"] = source.name
     report["limit"] = limit
     report["skip"] = skip
     report["window_seconds"] = window or load_data("apisec.json")["window"]["seconds"]
     report["inventory"] = Path(inventory).name if inventory else None
+    report["alert_cutoff"] = alert_cutoff if alert_cutoff is not None else alert_cutoff_now()
     results_dir().mkdir(parents=True, exist_ok=True)
     out = results_dir() / f"{name}{'-' + label if label else ''}.json"
     out.write_text(json.dumps(report, indent=1) + "\n")
@@ -236,6 +253,7 @@ def main(argv=None) -> int:
     run.add_argument("--inventory", help="judge with this inventory file instead of the dataset's default")
     run.add_argument("--skip", type=int, default=0, help="leave out the first N samples (the part used while developing)")
     run.add_argument("--window", type=int, help="time window in seconds for this run only (an experiment)")
+    run.add_argument("--alert-cutoff", type=float, help="combined risk from which a client gets an ALERT, for this run only (an experiment; now 0.2)")
     look = sub.add_parser("peek", help="show how the first rows of a dataset are read")
     look.add_argument("dataset", choices=list(datasets.READERS))
     look.add_argument("--path")
@@ -251,7 +269,7 @@ def main(argv=None) -> int:
             if args.dataset == "all" and not (Path(args.path) if args.path else raw_dir() / DEFAULT_PATHS[name]).exists():
                 print(f"{name}: not downloaded, skipped")
                 continue
-            run_one(name, args.path, args.limit, args.label, args.inventory, args.skip, args.window)
+            run_one(name, args.path, args.limit, args.label, args.inventory, args.skip, args.window, args.alert_cutoff)
     elif args.command == "peek":
         peek(args.dataset, args.path)
     elif args.command == "list":

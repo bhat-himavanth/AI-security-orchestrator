@@ -49,3 +49,4 @@ backend/app/data/eval/text/
 backend/app/data/eval/textmodels/
 backend/app/data/eval/final/
 backend/app/data/eval/apisec/
+backend/app/data/eval/final-report.json

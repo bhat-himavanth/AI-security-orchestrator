@@ -69,7 +69,7 @@ def records(name, at):
     return [ApiRecord(**item) for item in simulate.build(name, at)["records"]]
 
 
-def run(batch, model=None, budget=None, mode=None):
+def run(batch, model=None, budget=None, mode="adaptive"):  # Phase 28b: the default is baseline_only; these tests ask for the AI
     return collect.assess(batch, mode=mode, config=CONFIG, store=Windows(300, 10 ** 5, 10 ** 4), ai_client=model, ai_budget=budget)[0]
 
 
@@ -110,11 +110,11 @@ with isolated(folder):
     check("no AI call for a batch of alerts and clean clients", model.calls == 0)
 
     listed = {**CONFIG, "blocklist": {**CONFIG["blocklist"], "networks": ["198.51.100.0/24"]}}
-    known = collect.assess([req("198.51.100.3", at=5)], config=listed, store=Windows(300, 100, 100), ai_client=FakeModel())[0][0]
+    known = collect.assess([req("198.51.100.3", at=5)], mode="adaptive", config=listed, store=Windows(300, 100, 100), ai_client=FakeModel())[0][0]
     check("a blocklisted client stays with the rules (BLOCK)", route(known).route_id == "api_known_threat" and known["governed"].policy.recommended_action == Action.BLOCK)
     trusted_config = {**CONFIG, "allowlist": {"networks": ["198.51.100.84/32"], "subjects": []}}
     model = FakeModel()
-    trusted = client(collect.assess(records("function_level", START + 1800), config=trusted_config, store=Windows(300, 10 ** 5, 10 ** 4), ai_client=model)[0], "198.51.100.84")
+    trusted = client(collect.assess(records("function_level", START + 1800), mode="adaptive", config=trusted_config, store=Windows(300, 10 ** 5, 10 ** 4), ai_client=model)[0], "198.51.100.84")
     check("an allowlisted client that misbehaves goes to a person, not to the AI",
           route(trusted).route_id == "api_allowlisted" and model.calls == 0, route(trusted).route_id)
 
@@ -230,7 +230,7 @@ with isolated(folder):
 
     # ---------- 6. ingest and the simulator ----------
     collect.reset_windows()
-    answer_ = collect.ingest(ApiBatch(records=[r.model_dump() for r in batch]), mode=None)
+    answer_ = collect.ingest(ApiBatch(records=[r.model_dump() for r in batch]), mode="adaptive")
     check("ingest reports the AI calls of the batch and who decided each client",
           answer_["ai_calls"] == ROUTING["max_ai_calls_per_batch"] and [v["decided_by"] for v in answer_["verdicts"]].count("baseline_fallback") == 2)
     check("the simulator's default mode is baseline_only, so its results never depend on a model",

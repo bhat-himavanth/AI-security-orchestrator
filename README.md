@@ -58,6 +58,7 @@ flowchart TD
 | 26 | Evaluation of the API module on public datasets (ATRDF, CSIC 2010, SR-BH 2020, RBA logins, web robot logs) with a development/test split; 4 new request signals (46 in all) and a learned parameter schema; ATRDF recall 0.37 to 0.92, held-out CSIC 0.13 to 0.70 with the schema at 2 false alarms in 36,000 | 70 unit, 134 API unit, 19/19 simulator, 24 live |
 | 27 | AI second opinion for API clients: the local model sees grey clients (REVIEW) only, at most 2 per batch, with its own prompt, a schema without ALLOW or BLOCK, and 7 guards; repeated attack patterns (5 in 5 minutes) reach a person; learned API score measured and left off (equal held-out AUC); real model agreed with the rules on 40 of 40 cases, about 14 s each | 70 unit, 134 API unit, 19/19 simulator, 35 live | [doc](docs/phase-27-documentation.md) |
 | 28a | Live API traffic from access logs: poller for combined and JSON logs (positions saved after each accepted batch, rotation, truncation, half-written lines), POST /apisec/poll and /apisec/poll/status, n8n workflow every minute (contain now / analyst), API windows expire by batch, hourly retention and key rotation; 13 of 19 scenarios raised from a plain access log | 58 unit, 33 validate | [doc](docs/phase-28a-documentation.md) |
+| 28b | API tab on the full dashboard (traffic, decisions, OWASP and ATT&CK, sources, log poller, AI budget; keyed references only); final report of both use cases (python -m app.finalreport); ALERT cut-off kept at 0.2 (0.075 would raise real-traffic false alarms from 0.5 % to 17.7 %); AI second opinion for API clients off by default (settled 0 of 20 benign clients), ?mode=adaptive per batch | 40 unit, 13 browser, 33 validate | [doc](docs/phase-28b-documentation.md) |
 
 ## What it is
 
@@ -226,7 +227,7 @@ Details, licences and results are in the phase documents.
 
 | Phase | Plan |
 |---|---|
-| 28b | Dashboard API views, final evaluation of both use cases |
+| 28c | The AI assists, the analyst decides: one evidence rule for the AI in both use cases, approval for AI actions, AI reasons in the console |
 | later | Analyst authentication and roles, plain-language reasons, alerts for waiting items, LLM adaptation (LoRA) study |
 
 ## Docs

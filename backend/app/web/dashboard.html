@@ -138,6 +138,7 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
   <section class="tab" id="tab-approvals"></section>
   <section class="tab" id="tab-actions"></section>
   <section class="tab" id="tab-mail"></section>
+  <section class="tab" id="tab-apitraffic"></section>
   <section class="tab" id="tab-system"></section>
   <section class="tab" id="tab-audit"></section>
   <section class="tab" id="tab-evaluation"></section>
@@ -152,7 +153,7 @@ const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
 // Two screens in one page. /dashboard is the analyst console (one view, no tabs); /dashboard?view=full has the nine views for understanding and demonstration.
 const FULL = new URLSearchParams(location.search).get("view") === "full";
 const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), search: "", proposed: "", sort: "time", picked: new Set(), confirm: null, page: 0, mineOnly: true, days: 30, run: null, point: null, timer: null };
-const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
+const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["apitraffic", "API"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
 
 function h(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -325,6 +326,7 @@ function render() {
     else if (state.tab === "approvals" && o) drawApprovals(o);
     else if (state.tab === "actions" && o) drawActions(o);
     else if (state.tab === "mail" && o) drawMail(o);
+    else if (state.tab === "apitraffic" && o) drawApiTraffic(o);
     else if (state.tab === "system" && o) drawSystem(o);
     else if (state.tab === "audit" && o) drawAudit(o);
     else if (state.tab === "evaluation") drawEvaluation();
@@ -517,7 +519,7 @@ function drawOverview(o) {
       tile(fmt(pending), "waiting for a person", pending ? "attention" : ""),
       tile(a.oldest_pending_hours === null ? "-" : a.oldest_pending_hours + " h", "oldest waiting item"),
       tile(fmt(soon), "expire within 6 hours", soon ? "attention" : ""),
-      tile(fmt(o.audit.status.by_kind.decision || 0), "link decisions logged"),
+      tile(fmt(o.audit.status.by_kind.decision || 0), "decisions logged (links and API)"),
       tile(fmt(o.audit.status.by_kind.mail_verdict || 0), "messages judged"),
       tile(fmt(executed), "actions executed"),
       tile(fmt(released), "actions released (undone)"),
@@ -673,6 +675,49 @@ function drawMail(o) {
 }
 
 // ---------- layers ----------
+// ---------- API traffic (Phase 28b) ----------
+function drawApiTraffic(o) {
+  const root = clear(document.getElementById("tab-apitraffic"));
+  const x = o.api || {};
+  if (!x.batches) {
+    root.append(h("div", { class: "empty" }, "No API traffic yet. Send some with POST /ingest/api, or let the log poller read an access log (POST /apisec/poll, or the n8n workflow of Phase 28a)."));
+    return;
+  }
+  const r = x.routing || {}, ai = (x.by_decided_by || {}).local_ai || 0;
+  const raisedShare = x.clients ? x.raised / x.clients : null;
+  root.append(
+    h("div", { class: "tiles" },
+      tile(fmt(x.records), "requests read"),
+      tile(fmt(x.clients), "clients judged (per batch)"),
+      tile(fmt(x.raised), "clients raised", x.raised ? "attention" : ""),
+      tile(pct(raisedShare, 1), "share raised"),
+      tile(fmt((x.by_final || {}).QUARANTINE || 0), "rate-limited"),
+      tile(fmt((x.by_final || {}).BLOCK || 0), "blocked"),
+      tile(fmt(x.ai_calls), "AI calls"),
+      tile(fmt(ai), "decided by the AI"),
+      tile(r.mode === "adaptive" ? `on, ${r.max_ai_calls_per_batch}/batch` : "off", "AI second opinion"),
+      tile(x.last_batch ? when(x.last_batch).slice(5, 16) : "-", "latest batch (UTC)")),
+    h("div", { class: "section-title" }, "Decisions"),
+    h("div", { class: "grid" },
+      card("Raised clients per day", "Final action after the policy (ALLOW is not stored)", stacked(x.by_day, VERDICTS)),
+      card("Every client judged", `${fmt(x.clients)} clients in ${fmt(x.batches)} batches, ALLOW included`, donut(x.judged_by_final || {}, VERDICTS)),
+      card("Combined risk of raised clients", "0.2 and up is an alert, 0.5 a person, 0.85 a rate limit", histogram(x.risk_histogram)),
+      card("Who decided", "The rules, the local AI, or the rules after the AI failed", hbar(Object.entries(x.by_decided_by || {}))),
+      card("Route taken", "Which routing rule sent the client where", hbar(Object.entries(x.by_route || {}))),
+      card("What happened to the decision", "automatic, or waiting for approval", hbar(Object.entries(x.by_execution || {})))),
+    h("div", { class: "section-title" }, "What was seen"),
+    h("div", { class: "grid" },
+      card("OWASP API Security Top 10 (2023)", "Raised clients per category", (x.owasp || []).length ? hbar(x.owasp, "var(--BLOCK)") : h("div", { class: "empty" }, "None.")),
+      card("MITRE ATT&CK techniques", "Raised clients per technique", (x.attack || []).length ? hbar(x.attack, "var(--warn)") : h("div", { class: "empty" }, "None.")),
+      card("Signals that raised risk", "How often each fired", hbar(x.top_signals || [])),
+      cardWide("Latest raised clients", "Keyed references only; the address never reaches the log", table(["Time (UTC)", "Client", "Action", "Decided by", "Risk", "Signals", "OWASP"],
+        (x.recent || []).map(c => [when(c.ts).slice(5, 19), short(c.client_ref, 20), badge(c.final_action), c.decided_by || "-", c.risk === null || c.risk === undefined ? "-" : Number(c.risk).toFixed(2), c.signals.join(", "), c.owasp.join(" ")])))),
+    h("div", { class: "section-title" }, "Where the traffic comes from"),
+    h("div", { class: "grid" },
+      card("Sources", "Batches by their source name; the poller's are poller-<name>", table(["Source", "Batches", "Requests", "Raised", "Last (UTC)"], (x.sources || []).map(s => [s.source, fmt(s.batches), fmt(s.records), fmt(s.notable), when(s.last).slice(5, 16)]), [1, 2, 3])),
+      card("Log poller", "Where each access log stands (data/api_poller.json)", (x.poller.sources || []).length ? table(["Source", "File", "Read", "Behind", "Bad lines", "Last pass"], x.poller.sources.map(s => [s.source, s.exists ? fmt(s.size) + " B" : "missing", fmt(s.records), s.behind_bytes === null ? "-" : fmt(s.behind_bytes) + " B", fmt(s.bad_lines), s.last_poll ? when(s.last_poll).slice(5, 16) : "never"]), [2, 3, 4]) : h("div", { class: "empty" }, "No sources configured.")),
+      card("Windows and AI budget", "Live state of the API module", kv([["Window keys in memory", fmt(x.window_keys)], ["Routing mode", r.mode], ["AI layer", r.ai_layer ? "present" : "absent"], ["AI calls per batch, at most", fmt(r.max_ai_calls_per_batch)]]))));
+}
 function kv(pairs) { return h("table", {}, h("tbody", {}, pairs.filter(p => p[1] !== undefined).map(([k, val]) => h("tr", {}, h("td", { class: "muted" }, k), h("td", {}, val === null ? "-" : val))))); }
 function drawSystem(o) {
   const root = clear(document.getElementById("tab-system"));
@@ -779,6 +824,19 @@ function drawEvaluation() {
         card("Time per message", "Milliseconds on this machine; the AI and the sandbox are not included", table(["Part", "Mean", "Median", "95th"], Object.entries(a.timing).map(([name, t]) => [name, String(t.mean), String(t.median), String(t.p95)]), [1, 2, 3])),
         cardWide("How often the expensive layers run", "Counted from the stored records, no model called", frequencyTable(a.frequency))));
   }
+  const api = e.api || { datasets: [] }, fin = e.final;
+  root.append(h("div", { class: "section-title" }, "API (Phases 26 to 28b)"), h("div", { class: "grid" },
+    cardWide("API results per dataset", "Raised = not ALLOW; 'to a person' = benign clients sent to REVIEW or worse. Only held-out and real-traffic sets are results; ATRDF was used for development",
+      api.datasets.length ? h("div", {},
+        table(["Dataset", "Kind", "Judged", "Recall", "False alarms", "Precision", "Recall (acted)", "To a person", "AUC", "Routed to AI"],
+          api.datasets.map(r => [r.dataset, r.kind, fmt(r.judged), pct(r.recall), pct(r.false_alarms, 2), pct(r.precision), pct(r.acted_recall), fmt(r.benign_to_a_person), r.auc === null ? "-" : String(r.auc), r.routed_to_ai ? fmt(r.routed_to_ai.attack + r.routed_to_ai.benign) : "-"]), [2, 3, 4, 5, 6, 7, 8, 9]),
+        csvButton("Download CSV", "api-results", ["dataset", "kind", "judged", "recall", "false_alarms", "precision", "acted_recall", "benign_to_a_person", "auc"], api.datasets.map(r => [r.dataset, r.kind, r.judged, r.recall, r.false_alarms, r.precision, r.acted_recall, r.benign_to_a_person, r.auc])))
+        : h("div", { class: "empty" }, "No API results stored. Run python -m app.apisec.evaluate (Phase 26 and 27 guides).")),
+    card("Final report: the two open questions", fin ? `Built ${when(fin.created)} by python -m app.finalreport` : "Run: python -m app.finalreport",
+      fin ? kv([["ALERT cut-off", fin.cutoff.answer || "not decided"], ["", fin.cutoff.why], ["AI second opinion (API)", fin.api_ai.answer || "not decided"], ["", fin.api_ai.why]]) : h("div", { class: "empty" }, "Not built yet.")),
+    card("Mail and API side by side", "From the final report", fin ? table(["Use case", "Recall", "False alarms", "Basis"], [
+        ...(fin.mail ? [["Mail (review or higher)", pct(fin.mail.points.review_or_higher.full.recall), pct(fin.mail.points.review_or_higher.full.false_alarms, 2), `run ${fin.mail.run}, ${fmt(fin.mail.messages)} messages`]] : [["Mail", "-", "-", "no stored run"]]),
+        ...fin.api.datasets.filter(r => r.kind !== "development").map(r => ["API: " + r.dataset, pct(r.recall), pct(r.false_alarms, 2), fmt(r.judged) + (r.level === "client" ? " clients" : " requests")])]) : h("div", { class: "empty" }, "Not built yet."))));
   root.append(h("div", { class: "grid", style: { marginTop: "14px" } },
     card("Safeguard checks (Phase 20)", e.assurance ? `${e.assurance.passed} of ${e.assurance.checks.length} passed, run ${e.assurance.created}` : "Run: python -m app.assurance", e.assurance ? checksGrid(e.assurance) : h("div", { class: "empty" }, "Not run yet.")),
     card("Link-level runs (Phase 14 to 16)", `Operating point '${e.experiment_point}'. SYNTH = synthetic data, STUB = stand-in AI; do not quote those`, experimentsTable(e.experiments))));

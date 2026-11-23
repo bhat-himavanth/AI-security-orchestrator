@@ -302,7 +302,7 @@ with sync_playwright() as pw:
     page.click("#modelink")
     page.wait_for_selector("#tab-overview.active", timeout=8000)
     labels = page.eval_on_selector_all("#tabs button", "bs => bs.map(b => b.textContent)")
-    check("?view=full shows the nine earlier views, Overview first, and no analyst view", labels == ["Overview", f"Approvals ({overview['approvals']['by_status']['pending']})", "Actions", "Mail", "Layers", "Audit", "Evaluation", "Policy", "Try it"] and not page.is_visible("#tab-analyst"), str(labels))
+    check("?view=full shows the earlier views (with API since Phase 28b), Overview first, and no analyst view", labels == ["Overview", f"Approvals ({overview['approvals']['by_status']['pending']})", "Actions", "Mail", "API", "Layers", "Audit", "Evaluation", "Policy", "Try it"] and not page.is_visible("#tab-analyst"), str(labels))
     check("the full dashboard says so, links back to the console and has export and print", "full dashboard" in page.inner_text("#title") and page.inner_text("#modelink") == "Analyst console" and page.is_visible("#exportjson") and page.is_visible("#print"))
 
     page.fill("#analyst", "tester")
