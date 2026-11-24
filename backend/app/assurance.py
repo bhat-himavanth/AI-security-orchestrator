@@ -88,7 +88,7 @@ def isolated(folder: Path):
     """Point the application at a throw-away audit database, token and key, with no feeds, no domain look-ups, no sandbox and no AI."""
     set_values = {"AUDIT_DB_FILE": str(folder / "audit.db"), "AUDIT_TOKEN_FILE": str(folder / "api.token"), "PRIVACY_KEY_FILE": str(folder / "privacy.key"),
                   "INTEL_ENABLED": "false", "ENABLE_RDAP_LOOKUP": "false", "OLLAMA_URL": "http://127.0.0.1:9"}
-    cleared = ["AUDIT_API_TOKEN", "PRIVACY_KEY", "SANDBOX_ENABLED", "SANDBOX_URL", "SANDBOX_TEST_ALLOW", "ANALYST_AUTH"]
+    cleared = ["AUDIT_API_TOKEN", "PRIVACY_KEY", "SANDBOX_ENABLED", "SANDBOX_URL", "SANDBOX_TEST_ALLOW", "ANALYST_AUTH", "AUTO_ADVICE"]
     saved = {name: os.environ.get(name) for name in [*set_values, *cleared]}
     os.environ.update(set_values)
     for name in cleared:

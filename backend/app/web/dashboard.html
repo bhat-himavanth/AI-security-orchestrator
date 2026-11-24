@@ -116,7 +116,8 @@ details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 @media print { header, nav, #toast, button, .noprint { display: none !important; } section.tab.printing { display: block !important; border: none; padding: 0; page-break-after: always; } body { background: #fff; color: #000; } .card { break-inside: avoid; } }
 .axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
 .advice { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--bg); }
-.advice ul.checks { margin: 4px 0 4px 18px; padding: 0; }
+.advice ul.checks { display: block; margin: 4px 0 4px 18px; padding: 0; list-style: disc; }
+.advice ul.checks li { display: list-item; margin: 0; }
 button.small { padding: 2px 8px; font-size: 12px; }
 </style>
 </head>
@@ -384,7 +385,7 @@ function adviceBlock(item) {
     h("div", {}, h("b", {}, "AI: "), ADVICE_VERDICT[a.verdict] || a.verdict, ", suggests ", badge(a.suggested_action), h("span", { class: "muted" }, ` confidence ${twoDigits(a.confidence)}`)),
     h("div", {}, a.reason),
     a.checks.length ? h("ul", { class: "checks" }, a.checks.map(text => h("li", {}, text))) : null,
-    h("div", { class: "muted" }, `asked by ${a.asked_by}, ${(a.latency_ms / 1000).toFixed(1)} s, ${a.model}. A suggestion only: your decision is what counts. `, button));
+    h("div", { class: "muted" }, `${a.asked_by === "auto" ? "made automatically" : "asked by " + a.asked_by}, ${(a.latency_ms / 1000).toFixed(1)} s, ${a.model}. A suggestion only: your decision is what counts. `, button));
 }
 async function askAdvice(item, refresh) {
   const analyst = needsToken();
@@ -866,9 +867,10 @@ function drawEvaluation() {
           api.datasets.map(r => [r.dataset, r.kind, fmt(r.judged), pct(r.recall), pct(r.false_alarms, 2), pct(r.precision), pct(r.acted_recall), fmt(r.benign_to_a_person), r.auc === null ? "-" : String(r.auc), r.routed_to_ai ? fmt(r.routed_to_ai.attack + r.routed_to_ai.benign) : "-"]), [2, 3, 4, 5, 6, 7, 8, 9]),
         csvButton("Download CSV", "api-results", ["dataset", "kind", "judged", "recall", "false_alarms", "precision", "acted_recall", "benign_to_a_person", "auc"], api.datasets.map(r => [r.dataset, r.kind, r.judged, r.recall, r.false_alarms, r.precision, r.acted_recall, r.benign_to_a_person, r.auc])))
         : h("div", { class: "empty" }, "No API results stored. Run python -m app.apisec.evaluate (Phase 26 and 27 guides).")),
-    card("Final report: the three open questions", fin ? `Built ${when(fin.created)} by python -m app.finalreport` : "Run: python -m app.finalreport",
+    card("Final report: the four open questions", fin ? `Built ${when(fin.created)} by python -m app.finalreport` : "Run: python -m app.finalreport",
       fin ? kv([["ALERT cut-off", fin.cutoff.answer || "not decided"], ["", fin.cutoff.why], ["AI second opinion (API)", fin.api_ai.answer || "not decided"], ["", fin.api_ai.why],
-        ["Deciding AI (links)", fin.links_ai ? fin.links_ai.answer || "not decided" : "not in this report"], ["", fin.links_ai ? fin.links_ai.why : "Rebuild it: python -m app.finalreport"]]) : h("div", { class: "empty" }, "Not built yet.")),
+        ["Deciding AI (links)", fin.links_ai ? fin.links_ai.answer || "not decided" : "not in this report"], ["", fin.links_ai ? fin.links_ai.why : "Rebuild it: python -m app.finalreport"],
+        ["Learned meta-model (mail)", fin.mail_model ? fin.mail_model.answer || "not decided" : "not in this report"], ["", fin.mail_model ? fin.mail_model.why : "Rebuild it: python -m app.finalreport"]]) : h("div", { class: "empty" }, "Not built yet.")),
     card("Mail and API side by side", "From the final report", fin ? table(["Use case", "Recall", "False alarms", "Basis"], [
         ...(fin.mail ? [["Mail (review or higher)", pct(fin.mail.points.review_or_higher.full.recall), pct(fin.mail.points.review_or_higher.full.false_alarms, 2), `run ${fin.mail.run}, ${fmt(fin.mail.messages)} messages`]] : [["Mail", "-", "-", "no stored run"]]),
         ...fin.api.datasets.filter(r => r.kind !== "development").map(r => ["API: " + r.dataset, pct(r.recall), pct(r.false_alarms, 2), fmt(r.judged) + (r.level === "client" ? " clients" : " requests")])]) : h("div", { class: "empty" }, "Not built yet."))));

@@ -20,10 +20,15 @@ and answers the two questions Phase 27 left open, each with a rule written down 
      Yes only if, in the link AI checks (app/linkcheck.py, real labelled links), it settled at least a quarter of the
      benign links without a person and lowered no phishing link below REVIEW.
 
+  4. May the learned meta-model decide mail (Phase 29)? Yes only if, on the held-out part of a mail run, it catches at least as
+     much phishing as the mail rules at the same false alarms (alert_or_higher and review_or_higher, +0.005 allowed), with a
+     significant gain at one of them, and its shuffled-label control predicts no better than chance (app/mailmodel.py).
+
 With --apply, an answer that is decided sets the routing mode: "adaptive" (the AI gets the grey items) when the AI is
 kept, "baseline_only" (the rules decide, a person gets the grey items) when it is not. Each change is written to the
-audit log as a routing_changed entry. Whatever the mode, an AI containment waits for approval and an AI "harmless" on
-an item the rules sent to a person still goes to a person (policy.json, Phase 28c).
+audit log as a routing_changed entry. Answer 4 sets "decider" in mailmodel.json ("learned" with the model, or "rules"),
+logged the same way. Whatever the mode, an AI containment waits for approval and an AI "harmless" on an item the rules
+sent to a person still goes to a person (policy.json, Phase 28c).
 
 The report goes to data/eval/final-report.json and is printed as text. It holds counts, rates and names only.
 """
@@ -34,7 +39,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import finaleval
+from app import finaleval, mailmodel
 from app.apisec import evaluate
 from app.audit import get_store
 from app.dataset import eval_dir
@@ -188,6 +193,36 @@ def apply(report: dict, data_dir: Path | None = None) -> list[dict]:
     return changes
 
 
+def mail_model_question() -> dict:
+    """Question 4 (Phase 29): may the learned meta-model decide mail? Read from the newest held-out test of app/mailmodel.py."""
+    found = sorted(eval_dir().glob("mailmodel-*.json"), key=lambda path: json.loads(path.read_text())["created"]) if eval_dir().exists() else []
+    if not found:
+        return {"model": None, "keep": None, "answer": None, "why": "No meta-model tested: run python -m app.mailmodel train RUN (Phase 29 guide)."}
+    result = json.loads(found[-1].read_text())
+    review = result["points"]["review_or_higher"]
+    keep = result["gate"]["decide"]
+    return {"model": result["name"], "run": result["run"], "test": result["test"], "keep": keep,
+            "review_or_higher": {who: {key: review[who][key] for key in ("recall", "false_positive_rate", "precision")} for who in ("rules", "learned")},
+            "p_value": review["phishing_test"]["p_value"],
+            "answer": "let the learned meta-model decide mail" if keep else "keep the mail rules deciding (the meta-model stays advisory)",
+            "why": result["gate"]["why"]}
+
+
+def apply_mail_model(report: dict, data_dir: Path | None = None) -> list[dict]:
+    """Set who decides mail from question 4, and log the change like a routing change."""
+    question = report.get("mail_model") or {}
+    if question.get("keep") is None:
+        return []
+    old = json.loads(((data_dir or DATA_DIR) / "mailmodel.json").read_text(encoding="utf-8"))
+    decider, model = ("learned", question["model"]) if question["keep"] else ("rules", "")
+    if not mailmodel.set_decider(decider, model, data_dir):
+        return []
+    change = {"file": "mailmodel.json", "from": f"{old['decider']} {old['model']}".strip(), "to": f"{decider} {model}".strip(),
+              "question": "mail_model", "why": question["why"][:300], "report_created": report["created"]}
+    get_store().record_system("routing_changed", change)
+    return [change]
+
+
 def score_part() -> list[dict]:
     rows = []
     for file in sorted(evaluate.results_dir().glob("score-*.json")):
@@ -237,6 +272,7 @@ def build(mail_run: str | None = None) -> dict:
         "api_ai": ai_question(),
         "links_ai": ai_question(links=True),
         "learned_score": score_part(),
+        "mail_model": mail_model_question(),
     }
     path = report_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -285,6 +321,15 @@ def text(report: dict) -> str:
             lines.append(f"  {'':<20} after the policy: phishing kept {after['attack']['kept']} (raised above the rules {after['phishing_raised_above_rules']}), "
                          f"benign settled {after['benign']['settled']}, sent for approval {after['benign_sent_for_approval']}")
     lines.append(f"  answer: {links['answer'] or 'not decided'}. {links['why']}")
+    model = report.get("mail_model") or {}
+    lines += ["", "QUESTION 4: the learned meta-model deciding mail (all layers combined)"]
+    if model.get("model"):
+        lines.append(f"  {model['model']} on run {model['run']}: held-out {model['test']['messages']} messages ({model['test']['phishing']} phishing), AUC {model['test']['auc']}")
+        for who in ("rules", "learned"):
+            row = model["review_or_higher"][who]
+            lines.append(f"  review_or_higher  {who:<8} recall {row['recall']}  false alarms {row['false_positive_rate']}  precision {row['precision']}")
+        lines.append(f"  McNemar on phishing: p = {model['p_value']}")
+    lines.append(f"  answer: {model.get('answer') or 'not decided'}. {model.get('why', '')}")
     if report["learned_score"]:
         lines += ["", "LEARNED API SCORE (Phase 27, not used live)"]
         for row in report["learned_score"]:
@@ -301,7 +346,7 @@ def main(argv=None) -> int:
     print(text(report))
     print(f"\nsaved {report_path()}")
     if args.apply:
-        changes = apply(report)
+        changes = apply(report) + apply_mail_model(report)
         for change in changes:
             print(f"routing: {change['file']} {change['from']} -> {change['to']} (written to the audit log)")
         if not changes:

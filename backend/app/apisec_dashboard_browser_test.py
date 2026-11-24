@@ -100,7 +100,7 @@ with sync_playwright() as pw:
     page.wait_for_selector("#tab-evaluation.active .section-title", timeout=5000)
     words = " ".join(page.inner_text("#tab-evaluation").split())
     check("the evaluation tab has the API results table", "API results per dataset" in words and "CSIC 2010, no schema" in words and "24.0%" in words, words[-400:])
-    check("and the final report's two questions", "Final report: the three open questions" in words and "ALERT cut-off" in words and "AI second opinion (API)" in words and "Deciding AI (links)" in words)
+    check("and the final report's two questions", "Final report: the four open questions" in words and "ALERT cut-off" in words and "AI second opinion (API)" in words and "Deciding AI (links)" in words and "Learned meta-model (mail)" in words)
     check("and mail and API side by side", "Mail and API side by side" in words and "no stored run" in words)
     empty = {**overview, "api": {}}
     overview.clear()

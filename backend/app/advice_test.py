@@ -334,7 +334,7 @@ page = dashboard.PAGE.read_text(encoding="utf-8")
 check("the console has the Ask the AI button and says the advice is a suggestion only",
       "Ask the AI" in page and "A suggestion only: your decision is what counts." in page and "/advice/${item.record_ref}" in page)
 check("asking needs the analyst id and token like a decision", "async function askAdvice" in page and page.index("needsToken()", page.index("async function askAdvice")) < page.index("post(`/advice/"))
-check("the evaluation card names the three questions", "Final report: the three open questions" in page and "Deciding AI (links)" in page)
+check("the evaluation card names the questions", "Final report: the four open questions" in page and "Deciding AI (links)" in page)
 check("advice text is put in as text, never as HTML", "innerHTML" not in page[page.index("function adviceBlock"):page.index("async function askAdvice")])
 
 print(f"\nPassed: {passed}   Failed: {len(failures)}")

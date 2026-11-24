@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice
+from app import advice, mailmodel
 from app.apisec import collect as api_collect
 from app.apisec import poller as api_poller
 from app.apisec.records import ApiBatch
@@ -83,6 +83,12 @@ app.include_router(retention_router)
 def start_retention() -> None:
     """Key rotation and clean-up run on a schedule only when RETENTION_AUTORUN is true (the compose override sets it)."""
     start_retention_schedule()
+
+
+@app.on_event("startup")
+def start_auto_advice() -> None:
+    """Phase 29: AI advice on every newly waiting item, in the background, only when AUTO_ADVICE is on (the compose override sets it)."""
+    advice.start_auto()
 
 install_log_redaction()
 
@@ -390,12 +396,20 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
     facts = facts_from_request(request)
     sandbox_facts(parsed.links, results, facts, judge(answer["verdict"], facts)["verdict"])  # grey-zone links only, and only when SANDBOX_ENABLED=true
     answer.update(judge(answer["verdict"], facts))
-    if answer["verdict_source"] == "mail":
+    answer["rules_verdict"], answer["decided_by"] = answer["verdict"], "rules"
+    learned = mailmodel.live_decision(results, facts.signals, facts.text, answer["verdict"])  # Phase 29: the meta-model, when it has earned it
+    if learned and learned["used"]:
+        answer.update(verdict=learned["verdict"], decided_by="learned", learned={key: learned[key] for key in ("probability", "model", "rules_kept")})
+        answer["verdict_source"] = "learned" if answer["verdict"] != answer["link_verdict"] else "links"
+    elif learned:
+        answer["learned"] = {"fallback": learned["reason"]}  # the setting asks for the model but it cannot be used: the rules decide
+    if answer["verdict_source"] in ("mail", "learned"):
         answer["verdict_event"] = None  # the message was raised by what surrounds the links, not by one link
     answer["audit"] = get_store().record_mail({
         "message_ref": message_reference(answer["message_ref"]), "verdict": answer["verdict"], "link_verdict": answer["link_verdict"],
         "source": answer["verdict_source"], "signals": answer["mail"]["signals"], "rules": answer["mail"]["rules"],
-        "links_found": answer["links_found"], "links_analyzed": answer["links_analyzed"]})
+        "links_found": answer["links_found"], "links_analyzed": answer["links_analyzed"],
+        "decided_by": answer["decided_by"], "rules_verdict": answer["rules_verdict"], **({"probability": learned["probability"]} if learned and learned["used"] else {})})
     return answer
 
 
@@ -492,6 +506,18 @@ def approvals_decide(approval_id: str, request: DecideRequest):
 class AdviceRequest(BaseModel):
     analyst: str = Field(pattern=ANALYST_PATTERN)
     refresh: bool = False  # ask again even when advice is stored
+
+
+@app.get("/ai/advice")
+def auto_advice_status():
+    """Phase 29: whether the AI's advice is made automatically for waiting items, its hourly budget and the last pass."""
+    return advice.auto_status()
+
+
+@app.get("/mail/decider")
+def mail_decider():
+    """Phase 29: who decides the verdict of a mail message, the mail rules or the learned meta-model, and how that model was judged."""
+    return mailmodel.status()
 
 
 @app.post("/advice/{record_ref}", dependencies=[Depends(require_analyst_action)])

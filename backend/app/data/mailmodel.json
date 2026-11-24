@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "note": "The learned meta-model for mail (Phase 29): one logistic regression over the outputs of every layer that can be replayed on stored mail (the link checks, the message signals and the text model), trained on a mail run of the final evaluation (Phase 20). It decides a message only when 'decider' is 'learned', which python -m app.finalreport --apply sets from question 4. The rules stay the reference and the fallback.",
+  "decider": "rules",
+  "model": "",
+  "split": {"train_share": 0.7, "seed": 29},
+  "features": {"link_count_cap": 10},
+  "training": {
+    "folds": 5,
+    "l2_grid": [0.01, 0.1, 1.0, 10.0],
+    "max_iterations": 30,
+    "tolerance": 0.000001,
+    "seed": 29,
+    "min_per_class": 20
+  },
+  "gate": {
+    "points": ["alert_or_higher", "review_or_higher"],
+    "max_false_alarm_rise": 0.005,
+    "significance": 0.05,
+    "control_max_log_loss_gain": 0.02,
+    "min_test_phishing": 30
+  },
+  "keep_rules_for": {"link_actions": ["BLOCK"], "signal_prefixes": ["mail.sandbox_"], "containment_floor": "REVIEW"}
+}

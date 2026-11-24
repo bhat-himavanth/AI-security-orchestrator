@@ -1,6 +1,6 @@
 # AI Security Orchestrator
 
-A lightweight, cost-aware, adaptive and privacy-preserving security orchestration framework for resource-constrained organizations. Cheap checks run first, AI reasoning is used only on suspicious events, and uncertain events are escalated to deeper analysis. Everything runs locally (n8n, FastAPI, Ollama).
+A lightweight, cost-aware, adaptive and privacy-preserving security orchestration framework for resource-constrained organizations. Cheap, individually imperfect checks run first and a learned meta-model combines them into one decision; only unclear events are escalated to deeper analysis (a browser sandbox, a person), and a small local language model reads every one of those and gives the analyst its verdict and reasons. Each component decides only after a held-out test shows it helps. Everything runs locally (n8n, FastAPI, Ollama).
 
 First use case: phishing detection.
 Second use case: API detection.
@@ -8,17 +8,20 @@ Second use case: API detection.
 
 ```mermaid
 flowchart TD
-    A[Security event] --> B[n8n orchestrator]
-    B --> C[Cheap security checks]
-    C --> D[Evidence normalization and fusion]
-    D --> E[Local AI - Ollama]
-    E --> F{Confident?}
+    A[Security event: mail, link, API batch] --> B[n8n orchestrator]
+    B --> C[Cheap checks: feeds, URL and domain, message, text model]
+    C --> D[Evidence fusion and the rules' proposal]
+    D --> E[Learned meta-model: all layers combined; rules as fallback]
+    E --> F{Clear?}
     F -- yes --> G[Policy engine]
-    F -- no --> H[Additional analysis]
-    H --> E
+    F -- no --> H[Deeper analysis: sandbox, analyst queue]
+    H --> G
+    K[Local LLM - Ollama: verdict and reasons on every grey item] -.-> H
     G --> I[Action: allow / alert / review / quarantine / block]
-    I --> J[(Audit DB)]
+    I --> J[(Hash-chained audit log)]
 ```
+
+Who decides is set by evidence, not by hand: `python -m app.finalreport --apply` switches the meta-model (`data/mailmodel.json`) and the local LLM (`data/routing.json`, `data/api_routing.json`) on or off from held-out tests, and logs each change. After Phase 28c the LLM decides nothing by default; it can be asked per request (`?mode=adaptive`) and always only proposes (`data/policy.json`).
 
 ## Status
 
@@ -60,6 +63,7 @@ flowchart TD
 | 28a | Live API traffic from access logs: poller for combined and JSON logs (positions saved after each accepted batch, rotation, truncation, half-written lines), POST /apisec/poll and /apisec/poll/status, n8n workflow every minute (contain now / analyst), API windows expire by batch, hourly retention and key rotation; 13 of 19 scenarios raised from a plain access log | 58 unit, 33 validate | [doc](docs/phase-28a-documentation.md) |
 | 28b | API tab on the full dashboard (traffic, decisions, OWASP and ATT&CK, sources, log poller, AI budget; keyed references only); final report of both use cases (python -m app.finalreport); ALERT cut-off kept at 0.2 (0.075 would raise real-traffic false alarms from 0.5 % to 17.7 %); AI second opinion for API clients off by default (settled 0 of 20 benign clients), ?mode=adaptive per batch | 40 unit, 13 browser, 33 validate | [doc](docs/phase-28b-documentation.md) |
 | 28c | The AI proposes, the analyst decides: AI containments wait for approval, an AI 'harmless' cannot dismiss a REVIEW or an alert; Ask the AI on each waiting item (verdict, suggested action, reason, checks; stored in the audit log, never decides); link AI check on PhiUSIIL (244 grey test links, all phishing; AI raised 5 of 10 to REVIEW, 2 stayed ALERT) -> deciding AI off for links too; finalreport --apply sets routing from the answers (logged) | 74 unit, 8 browser, 40 validate | [doc](docs/phase-28c-documentation.md) |
+| 29 | Learned meta-model over all layers for mail (links, message signals, text score), judged on held-out mail against the rules at the same false alarms: quarantine_or_higher recall 95.8 % vs 18.1 % at 2.0 %, but review_or_higher false alarms 4.7 % vs 2.3 % -> by the pre-written rule the rules keep deciding, model advisory; AI advice made automatically for every waiting item | 58 + 25 unit, 29 validate | [doc](docs/phase-29-documentation.md) |
 
 ## What it is
 
@@ -70,19 +74,19 @@ A local orchestrator that triages security events and decides what to do with ea
 - **contain** it (quarantine a link, or rate-limit an API client);
 - **block** it.
 
-Everything runs on one machine: no cloud service sees your data. Cheap checks go first, and a small local language model (Ollama, `qwen2.5:3b`) is called only when they cannot decide. Disruptive actions wait for a person, and every decision is written to a tamper-evident audit log.
+Everything runs on one machine: no cloud service sees your data. Cheap checks go first; for mail a learned meta-model combines every layer into the verdict once it has beaten the rules on held-out messages. A small local language model (Ollama, `qwen2.5:3b`) reads every item that waits for a person and attaches its verdict, suggested action, confidence and reasons in the background, so the analyst finds them there; it decides nothing by default, because on real data it did not help (Phases 20, 27, 28c). Disruptive actions wait for a person, and every decision is written to a tamper-evident audit log.
 
 Two kinds of event are supported:
 
 | Use case | Input | Status |
 |---|---|---|
 | Phishing links in mail | single URLs, or whole e-mails (`POST /ingest/email`, IMAP poller) | built and evaluated (Phases 1-24) |
-| API traffic | batches of API requests (`POST /ingest/api`) | built and tested on simulated traffic (Phase 25); real-data evaluation is next |
+| API traffic | batches of API requests (`POST /ingest/api`), access-log poller | built and evaluated on five public datasets (Phases 25-28) |
 
 ## How an event flows
 
 ```
-event -> checkers -> fusion -> decision rules -> adaptive routing -> (local AI) -> policy
+event -> checkers -> fusion -> decision rules -> (mail: learned meta-model) -> adaptive routing -> policy
       -> privacy export (keyed hashes) -> hash-chained audit log -> approvals / actions -> analyst console
 ```
 
@@ -91,14 +95,15 @@ event -> checkers -> fusion -> decision rules -> adaptive routing -> (local AI) 
    - **API clients:** request, behaviour (5-minute windows), auth (logins, tokens, roles), response.
 2. **Fusion** turns the evidence into a risk score, a data-uncertainty score and correlation boosts.
 3. **Decision rules** propose an action.
-4. **Adaptive routing** sends only unclear cases to the local AI (links only; API events have no AI layer yet). A learned aggregator is available as an alternative.
-5. **The policy** decides what runs on its own and what needs a person:
+4. **For mail, the learned meta-model** (Phase 29) combines the link actions, the message signals and the text score into the verdict, when `data/mailmodel.json` says so; a feed hit or a sandbox finding keeps at least the rules' verdict.
+5. **Adaptive routing** can send unclear cases to the local AI; by evidence it is off (`baseline_only`) for links and API clients, and the AI advises the analyst on request instead.
+6. **The policy** decides what runs on its own and what needs a person:
    - modes: `advisory`, `semi_auto`, `auto`;
    - a circuit breaker allows 20 disruptive actions per hour;
    - a BLOCK needs certainty.
-6. **The privacy export** replaces targets with keyed hashes (`dm_`, `ip_`, `cl_`) and checks for leaks before anything is stored.
-7. **The audit log** is append-only and hash-chained. It holds approvals (72 h expiry, then nothing is done), actions (simulated executor), analyst feedback and a verdict cache.
-8. **The analyst console** is read-only, with a strict content security policy and actions through the API.
+7. **The privacy export** replaces targets with keyed hashes (`dm_`, `ip_`, `cl_`) and checks for leaks before anything is stored.
+8. **The audit log** is append-only and hash-chained. It holds approvals (72 h expiry, then nothing is done), actions (simulated executor), analyst feedback and a verdict cache.
+9. **The analyst console** is read-only, with a strict content security policy and actions through the API.
 
 ## Stack
 
@@ -219,7 +224,7 @@ The browser tests (`dashboard_browser_test`, `apisec_browser_test`) need Playwri
 
 ## Data sources
 
-- **Phishing:** OpenPhish feed, Tranco list, PhiUSIIL phishing URL dataset (evaluation and learned aggregator), test mailboxes.
+- **Phishing:** OpenPhish and URLhaus feeds, the Tranco list and the Public Suffix List (layer 1); the PhiUSIIL phishing URL dataset (link evaluation, Phase 16 aggregator, link AI check); Jose Nazario's phishing corpus and the author's own inbox (text model, final mail evaluation, mail meta-model); a Gmail test account (live intake).
 - **API:** simulated traffic (Phase 25) and five public datasets (Phase 26): ATRDF, CSIC 2010, SR-BH 2020, the RBA login dataset and web robot detection logs. BAC-ML-1M was inspected and not used (its labels do not follow from the traffic).
 
 Details, licences and results are in the phase documents.
@@ -228,8 +233,9 @@ Details, licences and results are in the phase documents.
 
 | Phase | Plan |
 |---|---|
-| 28c | The AI assists, the analyst decides: one evidence rule for the AI in both use cases, approval for AI actions, AI reasons in the console |
-| later | Analyst authentication and roles, plain-language reasons, alerts for waiting items, LLM adaptation (LoRA) study |
+| 29 | The learned meta-model decides mail: all layers combined, judged against the rules at the same false alarms, switched on by evidence |
+| next | Roles (end user, IT admin, service account, developer) with per-role access; scalability measured on one machine |
+| later | Plain-language reasons, alerts for waiting items, LLM adaptation (LoRA) study |
 
 ## Docs
 

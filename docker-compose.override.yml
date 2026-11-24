@@ -28,6 +28,8 @@ services:
       - ANALYST_AUTH=${ANALYST_AUTH:-off}
       # Phase 22: rotate the privacy key and remove expired rows on a schedule (see backend/app/data/retention.json)
       - RETENTION_AUTORUN=${RETENTION_AUTORUN:-true}
+      # Phase 29: the AI's advice is made automatically for every item that enters the analyst's queues (backend/app/data/advice.json)
+      - AUTO_ADVICE=${AUTO_ADVICE:-on}
     networks:
       - default
       - sandbox_net

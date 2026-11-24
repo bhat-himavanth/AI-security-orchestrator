@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "note": "AI advice on waiting items (Phase 28c, automatic since Phase 29). The advice never decides. 'auto' makes it in the background for every item that enters the analyst's queues, so the analyst finds the AI's verdict, reason and checks already there; the Ask the AI button stays for asking again. It runs only where AUTO_ADVICE=on (the compose override sets it), never in tests or one-off tools.",
+  "auto": {
+    "queues": ["analyst_review", "approval"],
+    "interval_seconds": 20,
+    "per_sweep": 3,
+    "max_per_hour": 60,
+    "retry_failed_after_minutes": 30
+  }
+}
