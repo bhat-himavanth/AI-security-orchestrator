@@ -1,6 +1,7 @@
 """The learned meta-model for mail (Phase 29): one model that combines every layer into the verdict of a message.
 
     python -m app.mailmodel train RUN [--name NAME]     train on a stored mail run (Phase 20), judge it on held-out messages
+    python -m app.mailmodel train RUN --test-run FRESH  train on all of RUN, judge on another run it never saw (Phase 29b)
     python -m app.mailmodel show NAME                   the model: its features, weights, thresholds and test result
     python -m app.mailmodel status                      who decides mail now (the rules or a model), and which model
     python -m app.mailmodel textcheck RUN               is the live text model the one RUN was collected with? (it must be)
@@ -237,71 +238,151 @@ def gate(result: dict, config: dict) -> dict:
     return {"decide": ok, "why": "; ".join(reasons)}
 
 
-def train(run: str, name: str | None = None, config: dict | None = None) -> dict:
+def matched_after_limits(benign: list[tuple[float, str, list[str], set[str]]], rule_counts: dict[str, int], config: dict) -> dict[str, float]:
+    """Phase 29b: thresholds matched to the rules' false alarms on the verdicts as they are used, after the rules' limits.
+
+    benign: (out-of-fold probability, rules' verdict, link actions, signals) of each benign training message. A message the
+    limits already raise to a level (a feed hit, a sandbox finding, the containment floor) counts against that level's budget
+    whatever the model says; the model may raise only as many more as the rules raised in total at that level."""
+    order = finaleval.settings()["operating_points"]
+    found = {}
+    for level, point in POINTS.items():
+        forced, free = 0, []
+        for probability, rules_verdict, link_actions, signals in benign:
+            if govern("ALLOW", link_actions, signals, rules_verdict, config)[0] in order[point]:
+                forced += 1
+            else:
+                free.append(probability)
+        budget = rule_counts[level] - forced
+        ranked = sorted(free, reverse=True)
+        if budget <= 0 or not ranked:
+            found[level] = (ranked[0] if ranked else 1.0) + 1e-6
+        elif budget >= len(ranked):
+            found[level] = 0.0
+        else:
+            found[level] = ranked[budget] + 1e-6  # strictly above the first probability that would go over the budget
+    found["REVIEW"] = max(found["REVIEW"], found["ALERT"])
+    found["QUARANTINE"] = max(found["QUARANTINE"], found["REVIEW"])
+    return {level: round(min(value, 1.0), 6) for level, value in found.items()}
+
+
+def fit_on(records: list[dict], verdicts: list[str], config: dict, drop: tuple[str, ...] = ()) -> dict:
+    """Train on these records: regularisation by cross-validation, weights, and thresholds matched to the rules' false alarms."""
+    names = [feature for feature in feature_names() if feature not in drop]
+    index = {feature: k for k, feature in enumerate(names)}
+    rows = [aggregator.to_row(record_features(record, config), index, len(names)) for record in records]
+    labels = [int(record["label"] == "phishing") for record in records]
+    training = {**aggregator.settings()["training"], **config["training"]}
+    chosen = cross_validate(rows, labels, [record["digest"] for record in records], len(names), training)
+    weights = fit(rows, labels, len(names), chosen["l2"], training)
+    benign = [k for k, label in enumerate(labels) if not label]
+    rule_counts = {level: sum(verdicts[k] in finaleval.settings()["operating_points"][point] for k in benign) for level, point in POINTS.items()}
+    if config.get("threshold_matching", "before_limits") == "after_limits":
+        thresholds = matched_after_limits([(chosen["out_of_fold"][k], verdicts[k], records[k]["link_actions"], record_signals(records[k])) for k in benign],
+                                          rule_counts, config)
+    else:  # Phase 29: on the model's own verdicts, before the limits
+        thresholds = matched_thresholds([chosen["out_of_fold"][k] for k in benign], {level: count / len(benign) for level, count in rule_counts.items()})
+    return {"names": names, "rows": rows, "labels": labels, "weights": weights, "l2": chosen["l2"], "thresholds": thresholds, "training": training,
+            "rule_rates": {level: round(count / len(benign), 5) for level, count in rule_counts.items()},
+            "benign_out_of_fold": [chosen["out_of_fold"][k] for k in benign], "rule_counts": rule_counts}
+
+
+def judge(model: "MailModel", records: list[dict], verdicts: list[str], config: dict) -> dict:
+    """The model's governed verdicts against the rules' on held-out records: three points, McNemar both ways, by source."""
+    order = finaleval.settings()["operating_points"]
+    truth = [record["label"] == "phishing" for record in records]
+    probabilities = [model.probability(record_features(record, config)) for record in records]
+    raw = [model.action(p) for p in probabilities]
+    learned = [govern(action, record["link_actions"], record_signals(record), verdict, config)[0] for action, record, verdict in zip(raw, records, verdicts)]
+    points = {point: compare(truth, [v in order[point] for v in learned], [v in order[point] for v in verdicts])
+              for point in ("alert_or_higher", "review_or_higher", "quarantine_or_higher")}
+    by_source = {}
+    for point in ("alert_or_higher", "review_or_higher"):
+        rules_table = finaleval.per_source(records, [v in order[point] for v in verdicts])
+        learned_table = finaleval.per_source(records, [v in order[point] for v in learned])
+        for source, row in rules_table.items():
+            entry = by_source.setdefault(source, {"label": row["label"], "messages": row["messages"]})
+            entry[point] = {"rules": row["rate"], "learned": learned_table[source]["rate"]}
+    return {"truth": truth, "probabilities": probabilities, "points": points, "by_source": by_source,
+            "limited_by_rules": sum(a != b for a, b in zip(raw, learned)),
+            "auc": stats.auc(probabilities, truth)}
+
+
+def train(run: str, name: str | None = None, config: dict | None = None, test_run: str | None = None) -> dict:
+    """Train on a run. Without test_run: judge on its own held-out 30 % (Phase 29). With test_run: train on the whole run and
+    judge on another run the model never saw, without any message the two share (Phase 29b, the cross-source test)."""
     config = config or settings()
-    name = name or f"meta-{run}"
+    name = name or (f"meta-{run}-on-{test_run}" if test_run else f"meta-{run}")
     meta, records = finaleval.load(run)
     if not meta.get("model"):
         raise MailModelError(f"run '{run}' was collected without a text model, so layer 3 is missing; collect one with --model")
-    truth = [record["label"] == "phishing" for record in records]
     verdicts = rule_verdicts(meta, records)
-    names = feature_names()
-    index = {feature: k for k, feature in enumerate(names)}
-    rows = [aggregator.to_row(record_features(record, config), index, len(names)) for record in records]
-    inside = [in_training(record, config) for record in records]
-    train_k = [k for k, keep in enumerate(inside) if keep]
-    test_k = [k for k, keep in enumerate(inside) if not keep]
-    for part, label in ((train_k, "training"), (test_k, "test")):
-        phishing = sum(truth[k] for k in part)
+    if test_run:
+        test_meta, test_records = finaleval.load(test_run)
+        if (test_meta.get("model") or {}).get("digest") != meta["model"]["digest"]:
+            raise MailModelError(f"run '{test_run}' was not collected with the text model of '{run}' ({meta['model']['name']}, {meta['model']['digest']})")
+        if test_meta.get("feeds") != meta.get("feeds"):
+            raise MailModelError(f"run '{test_run}' has feeds {test_meta.get('feeds')}, run '{run}' has feeds {meta.get('feeds')}: collect both the same way")
+        seen = {record["digest"] for record in records}
+        kept = [k for k, record in enumerate(test_records) if record["digest"] not in seen]
+        shared = len(test_records) - len(kept)
+        test_verdicts_all = rule_verdicts(test_meta, test_records)
+        train_records, train_verdicts = records, verdicts
+        test_records, test_verdicts = [test_records[k] for k in kept], [test_verdicts_all[k] for k in kept]
+        layer_meta = test_meta
+    else:
+        inside = [in_training(record, config) for record in records]
+        train_records = [r for r, keep in zip(records, inside) if keep]
+        train_verdicts = [v for v, keep in zip(verdicts, inside) if keep]
+        test_records = [r for r, keep in zip(records, inside) if not keep]
+        test_verdicts = [v for v, keep in zip(verdicts, inside) if not keep]
+        shared, layer_meta = 0, meta
+    for part, label in ((train_records, "training"), (test_records, "test")):
+        phishing = sum(record["label"] == "phishing" for record in part)
         if min(phishing, len(part) - phishing) < config["training"]["min_per_class"]:
             raise MailModelError(f"the {label} part holds {phishing} phishing and {len(part) - phishing} benign messages; at least "
                                  f"{config['training']['min_per_class']} of each are needed")
-    training = {**aggregator.settings()["training"], **config["training"]}
-    labels = [int(truth[k]) for k in train_k]
-    chosen = cross_validate([rows[k] for k in train_k], labels, [records[k]["digest"] for k in train_k], len(names), training)
-    weights = fit([rows[k] for k in train_k], labels, len(names), chosen["l2"], training)
-    # thresholds from out-of-fold probabilities (made by models that did not see the message), matched to the rules' false alarms
-    benign_oof = [p for p, label in zip(chosen["out_of_fold"], labels) if not label]
-    rule_rates = {}
-    for level, point in POINTS.items():
-        raised = [flag for k, flag in enumerate(flagged(verdicts, point)) if inside[k] and not truth[k]]
-        rule_rates[level] = sum(raised) / len(raised)
-    thresholds = matched_thresholds(benign_oof, rule_rates)
+    fitted = fit_on(train_records, train_verdicts, config)
     data = {"kind": KIND, "format": FORMAT, "name": name, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "features": names, "weights": [round(w, 6) for w in weights], "thresholds": thresholds, "l2": chosen["l2"],
-            "rule_false_alarms_on_training": {level: round(rate, 5) for level, rate in rule_rates.items()},
-            "trained_on": {"run": run, "messages": len(train_k), "phishing": sum(labels), "text_model": meta["model"]["name"], "text_model_digest": meta["model"]["digest"],
-                           "feeds": meta.get("feeds"), "run_hashes": meta.get("data_hashes")}}
+            "features": fitted["names"], "weights": [round(w, 6) for w in fitted["weights"]], "thresholds": fitted["thresholds"], "l2": fitted["l2"],
+            "threshold_matching": config.get("threshold_matching", "before_limits"), "rule_false_alarms_on_training": fitted["rule_rates"],
+            "trained_on": {"run": run, "messages": len(train_records), "phishing": sum(fitted["labels"]), "text_model": meta["model"]["name"],
+                           "text_model_digest": meta["model"]["digest"], "feeds": meta.get("feeds"), "run_hashes": meta.get("data_hashes")}}
     model = MailModel(data)
-    probabilities = {k: model.probability(record_features(records[k], config)) for k in test_k}
-    learned_verdicts = {k: govern(model.action(probabilities[k]), records[k]["link_actions"], record_signals(records[k]), verdicts[k], config)[0] for k in test_k}
-    governed = sum(learned_verdicts[k] != model.action(probabilities[k]) for k in test_k)  # messages where the rules' limits changed the model's verdict
-    test_truth = [truth[k] for k in test_k]
-    points = {}
-    for point in ("alert_or_higher", "review_or_higher", "quarantine_or_higher"):
-        actions = finaleval.settings()["operating_points"][point]
-        points[point] = compare(test_truth, [learned_verdicts[k] in actions for k in test_k], [verdicts[k] in actions for k in test_k])
+    judged = judge(model, test_records, test_verdicts, config)
+    test_truth = judged["truth"]
     layers = {}
-    for config_name, layer in finaleval.configurations(finaleval.families_present(meta)).items():
+    for config_name, layer in finaleval.configurations(finaleval.families_present(layer_meta)).items():
         if config_name == "full" or config_name == "links_only" or config_name.endswith("_only"):
-            found = finaleval.verdicts([records[k] for k in test_k], layer, ingest_config()["verdict_order"], load_rules())
+            found = finaleval.verdicts(test_records, layer, ingest_config()["verdict_order"], load_rules())
             layers[config_name] = finaleval.rates(flagged(found, "review_or_higher"), test_truth)
-    shuffled = list(labels)
+    shuffled = list(fitted["labels"])
     random.Random(config["training"]["seed"]).shuffle(shuffled)
-    control_weights = fit([rows[k] for k in train_k], shuffled, len(names), chosen["l2"], training)
-    base_rate = min(max(sum(labels) / len(labels), 1e-6), 1 - 1e-6)
-    control = {"test_log_loss": round(aggregator.log_loss([predict_row(rows[k], control_weights) for k in test_k], [int(t) for t in test_truth]), 4),
-               "base_rate_log_loss": round(aggregator.log_loss([base_rate] * len(test_k), [int(t) for t in test_truth]), 4)}
+    control_weights = fit(fitted["rows"], shuffled, len(fitted["names"]), fitted["l2"], fitted["training"])
+    index = {feature: k for k, feature in enumerate(fitted["names"])}
+    test_rows = [aggregator.to_row(record_features(record, config), index, len(fitted["names"])) for record in test_records]
+    base_rate = min(max(sum(fitted["labels"]) / len(fitted["labels"]), 1e-6), 1 - 1e-6)
+    control = {"test_log_loss": round(aggregator.log_loss([predict_row(row, control_weights) for row in test_rows], [int(t) for t in test_truth]), 4),
+               "base_rate_log_loss": round(aggregator.log_loss([base_rate] * len(test_rows), [int(t) for t in test_truth]), 4)}
     control["gain"] = round(control["base_rate_log_loss"] - control["test_log_loss"], 4)
-    weights_by_feature = sorted(((feature, round(w, 3)) for feature, w in zip(names, weights)), key=lambda item: -abs(item[1]))
-    result = {"name": name, "run": run, "created": data["created"],
-              "test": {"messages": len(test_k), "phishing": sum(test_truth), "benign": len(test_k) - sum(test_truth),
-                       "auc": stats.auc([probabilities[k] for k in test_k], test_truth)},
-              "points": points, "layers_review_or_higher": layers, "control": control,
-              "by_source": finaleval.per_source([records[k] for k in test_k], [learned_verdicts[k] in finaleval.settings()["operating_points"]["review_or_higher"] for k in test_k]),
-              "thresholds": thresholds, "l2": chosen["l2"], "strongest_weights": weights_by_feature[:12], "limited_by_rules": governed}
+    robustness = None
+    drop = tuple(config.get("robustness_drop", []))
+    if drop:
+        other = fit_on(train_records, train_verdicts, config, drop)
+        other_model = MailModel({**data, "features": other["names"], "weights": other["weights"], "thresholds": other["thresholds"]})
+        other_judged = judge(other_model, test_records, test_verdicts, config)
+        robustness = {"without": list(drop), "auc": other_judged["auc"],
+                      "points": {point: {"recall": side["learned"]["recall"], "false_positive_rate": side["learned"]["false_positive_rate"]}
+                                 for point, side in other_judged["points"].items()}}
+    weights_by_feature = sorted(((feature, round(w, 3)) for feature, w in zip(fitted["names"], fitted["weights"])), key=lambda item: -abs(item[1]))
+    result = {"name": name, "run": run, "test_run": test_run, "created": data["created"], "threshold_matching": data["threshold_matching"],
+              "test": {"messages": len(test_records), "phishing": sum(test_truth), "benign": len(test_records) - sum(test_truth),
+                       "auc": judged["auc"], "shared_with_training_left_out": shared},
+              "points": judged["points"], "layers_review_or_higher": layers, "control": control, "by_source": judged["by_source"],
+              "robustness": robustness, "thresholds": fitted["thresholds"], "l2": fitted["l2"], "strongest_weights": weights_by_feature[:12],
+              "limited_by_rules": judged["limited_by_rules"]}
     result["gate"] = gate(result, config)
-    data["test"] = {"auc": result["test"]["auc"], "gate": result["gate"]}
+    data["test"] = {"auc": result["test"]["auc"], "gate": result["gate"], "test_run": test_run}
     aggregator.save_model(name, data)
     result_path(name).parent.mkdir(parents=True, exist_ok=True)
     result_path(name).write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
@@ -381,8 +462,10 @@ def percent(value) -> str:
 
 def show(result: dict) -> None:
     test = result["test"]
-    print(f"{result['name']}: trained on run {result['run']}; held-out test part {test['messages']} messages "
-          f"({test['phishing']} phishing, {test['benign']} benign); AUC {test['auc']}")
+    where = (f"tested on run {result['test_run']} ({test.get('shared_with_training_left_out', 0)} messages it shares with the training run left out)"
+             if result.get("test_run") else "held-out test part")
+    print(f"{result['name']}: trained on run {result['run']}; {where}: {test['messages']} messages "
+          f"({test['phishing']} phishing, {test['benign']} benign); AUC {test['auc']}; thresholds matched {result.get('threshold_matching', 'before_limits').replace('_', ' ')}")
     print(f"  {'point':<22} {'':<8} {'recall':>8} {'95 % interval':>17} {'false alarms':>13} {'precision':>10}")
     for point, side in result["points"].items():
         for who in ("rules", "learned"):
@@ -395,6 +478,17 @@ def show(result: dict) -> None:
     print("  each layer alone at review_or_higher (the rules combining it), on the same test part:")
     for name, rates in result["layers_review_or_higher"].items():
         print(f"    {name:<22} recall {percent(rates['recall']):>8}   false alarms {percent(rates['false_positive_rate']):>8}")
+    if result.get("by_source"):
+        print("  by source (share raised; for phishing that is recall, for benign the false alarms):")
+        for source, row in sorted(result["by_source"].items(), key=lambda item: (item[1]["label"], item[0])):
+            if "alert_or_higher" not in row:
+                continue
+            print(f"    {source:<24} {row['label']:<9} {row['messages']:>5}   alert_or_higher rules {percent(row['alert_or_higher']['rules']):>8} learned "
+                  f"{percent(row['alert_or_higher']['learned']):>8}   review_or_higher rules {percent(row['review_or_higher']['rules']):>8} learned {percent(row['review_or_higher']['learned']):>8}")
+    if result.get("robustness"):
+        other = result["robustness"]
+        print(f"  robustness: the same model without {', '.join(other['without'])}: AUC {other['auc']}; " + "; ".join(
+            f"{point} recall {percent(row['recall'])} false alarms {percent(row['false_positive_rate'])}" for point, row in other["points"].items()))
     control = result["control"]
     print(f"  shuffled-label control: test log loss {control['test_log_loss']} against {control['base_rate_log_loss']} for the base rate "
           f"(gain {control['gain']}; should be about 0)")
@@ -410,6 +504,7 @@ def main(argv=None) -> int:
     trainer = commands.add_parser("train")
     trainer.add_argument("run", help="a stored mail run collected with a text model (python -m app.finaleval runs)")
     trainer.add_argument("--name")
+    trainer.add_argument("--test-run", help="judge on this other run instead of a held-out part (Phase 29b, the cross-source test)")
     shower = commands.add_parser("show")
     shower.add_argument("name")
     commands.add_parser("status")
@@ -418,7 +513,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "train":
-            result = train(args.run, args.name)
+            result = train(args.run, args.name, test_run=args.test_run)
             show(result)
             print(f"  saved {aggregator.model_path(result['name'])} and {result_path(result['name'])}")
         elif args.command == "show":

@@ -4,6 +4,9 @@
   "decider": "rules",
   "model": "",
   "split": {"train_share": 0.7, "seed": 29},
+  "threshold_matching": "after_limits",
+  "threshold_matching_note": "Set in Phase 29b (25 Nov 2026), before the cross-source run: thresholds matched to the rules' false alarms on the verdicts after the rules' limits. Phase 29 used before_limits, and its review_or_higher false alarms doubled because the containment floor added the rules' own contained messages. The rule ('gate') is unchanged.",
+  "robustness_drop": ["link.count", "text.unscored"],
   "features": {"link_count_cap": 10},
   "training": {
     "folds": 5,

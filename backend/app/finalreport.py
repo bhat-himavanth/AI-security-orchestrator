@@ -201,7 +201,7 @@ def mail_model_question() -> dict:
     result = json.loads(found[-1].read_text())
     review = result["points"]["review_or_higher"]
     keep = result["gate"]["decide"]
-    return {"model": result["name"], "run": result["run"], "test": result["test"], "keep": keep,
+    return {"model": result["name"], "run": result["run"], "test_run": result.get("test_run"), "test": result["test"], "keep": keep,
             "review_or_higher": {who: {key: review[who][key] for key in ("recall", "false_positive_rate", "precision")} for who in ("rules", "learned")},
             "p_value": review["phishing_test"]["p_value"],
             "answer": "let the learned meta-model decide mail" if keep else "keep the mail rules deciding (the meta-model stays advisory)",
@@ -324,7 +324,8 @@ def text(report: dict) -> str:
     model = report.get("mail_model") or {}
     lines += ["", "QUESTION 4: the learned meta-model deciding mail (all layers combined)"]
     if model.get("model"):
-        lines.append(f"  {model['model']} on run {model['run']}: held-out {model['test']['messages']} messages ({model['test']['phishing']} phishing), AUC {model['test']['auc']}")
+        where = f"tested on run {model['test_run']}" if model.get("test_run") else "held-out part"
+        lines.append(f"  {model['model']}, trained on run {model['run']}, {where}: {model['test']['messages']} messages ({model['test']['phishing']} phishing), AUC {model['test']['auc']}")
         for who in ("rules", "learned"):
             row = model["review_or_higher"][who]
             lines.append(f"  review_or_higher  {who:<8} recall {row['recall']}  false alarms {row['false_positive_rate']}  precision {row['precision']}")

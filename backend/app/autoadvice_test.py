@@ -75,10 +75,13 @@ with isolated(folder / "sweep"):
 
         advice._auto["made"].clear()
         calls.clear()
+        # "newest" as the queue stamps it: approvals carry a time to the second, so on a busy machine two items can share one
+        stamped = {item["record_ref"]: (item["created_ts"], item["id"]) for item in get_store().list_approvals("pending", None, 200)}
+        newest_first = sorted(refs, key=lambda ref: stamped[ref], reverse=True)
         first = advice.sweep(client=model, now=1_000_000.0, config=CONFIG)
-        check("one pass makes advice for at most per_sweep items, the newest first", first["made"] == 3 and first["refs"] == refs[::-1][:3] and len(calls) == 3, str(first["refs"]))
+        check("one pass makes advice for at most per_sweep items, the newest first", first["made"] == 3 and first["refs"] == newest_first[:3] and len(calls) == 3, str(first["refs"]))
         second = advice.sweep(client=model, now=1_000_020.0, config=CONFIG)
-        check("the next pass takes the rest", second["refs"] == [refs[0]])
+        check("the next pass takes the rest", second["refs"] == newest_first[3:])
         third = advice.sweep(client=model, now=1_000_040.0, config=CONFIG)
         check("an item that has advice is not asked again", third["made"] == 0 and len(calls) == 4)
         check("the clear event never gets advice (only what a person must look at)", advice.stored(clear_ref) is None)
