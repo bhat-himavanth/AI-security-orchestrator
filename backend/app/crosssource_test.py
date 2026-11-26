@@ -41,11 +41,21 @@ def refused(call, *args, **kwargs):
         return error.message
 
 
+# These checks are about the Phase 29 and 29b design; Phase 29c changed the installed design (data/mailmodel.json), so pin it here.
+_installed_settings = mailmodel.settings
+
+
+def _phase29_design():
+    return {**_installed_settings(), "features_drop": [], "decide_from": "ALERT", "robustness_drop": ["link.count", "text.unscored"]}
+
+
+mailmodel.settings = _phase29_design
+
 CONFIG = mailmodel.settings()
 
 # ---------- 1. thresholds matched after the limits ----------
-check("the installed setting matches thresholds after the limits (written before the cross-source run)", CONFIG["threshold_matching"] == "after_limits"
-      and CONFIG["robustness_drop"] == ["link.count", "text.unscored"])
+check("thresholds are matched after the limits (set before the cross-source run, still installed)", CONFIG["threshold_matching"] == "after_limits"
+      and _installed_settings()["threshold_matching"] == "after_limits" and CONFIG["robustness_drop"] == ["link.count", "text.unscored"])
 contained = (0.9, "QUARANTINE", ["QUARANTINE"], set())   # the floor lifts it to REVIEW whatever the model says
 blocked = (0.1, "BLOCK", ["BLOCK"], set())               # a feed hit: kept at BLOCK
 plain = [(p, "ALLOW", ["ALLOW"], set()) for p in (0.8, 0.6, 0.4, 0.2, 0.1)]

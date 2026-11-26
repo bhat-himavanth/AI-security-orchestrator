@@ -112,8 +112,13 @@ def check_answer(data: dict, ids: dict[str, str]) -> dict:
 
 def ask(export: dict, client=None, config: dict | None = None) -> dict:
     """Ask the model about one stored event. Returns the advice, or the failure codes when no usable answer came."""
-    config = {**ai.settings(), **(config or {})}
     view, ids = view_of(export)
+    return ask_view(view, ids, client, config)
+
+
+def ask_view(view: dict, ids: dict[str, str], client=None, config: dict | None = None) -> dict:
+    """Ask the model about a view already built (an event's, or a whole mail message's in Phase 29c), with the same checks."""
+    config = {**ai.settings(), **(config or {})}
     messages = [{"role": "system", "content": ai.load_prompt(PROMPT_VERSION)},
                 {"role": "user", "content": "EVIDENCE:\n" + json.dumps(view, separators=(",", ":"))}]
     client = client or ai.ollama_chat

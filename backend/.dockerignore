@@ -2,3 +2,5 @@
 app/data/privacy.key*
 app/data/audit/
 app/data/exports/
+# Phase 29c: the raw datasets and mail (gigabytes) are read at run time through the ./backend/app mount, never baked into the image
+app/data/eval/raw/

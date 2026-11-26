@@ -110,6 +110,9 @@ def govern(action: str, link_actions: list[str], signals, rules_verdict: str, co
     a link the rules BLOCK (a feed hit) or a sandbox finding keeps at least the rules' verdict, and a containment the rules
     proposed (QUARANTINE, BLOCK) is never lowered below REVIEW: the model may hand it to a person, not let it through."""
     keep = config["keep_rules_for"]
+    if config.get("decide_from") == "REVIEW" and action in ("ALLOW", "ALERT"):
+        # Phase 29c: below REVIEW the model only says "no person needed"; ALLOW against ALERT stays the rules' call
+        action = rules_verdict if rules_verdict in ("ALLOW", "ALERT") else "ALERT"
     kept = any(found in keep["link_actions"] for found in link_actions) or any(signal.startswith(tuple(keep["signal_prefixes"])) for signal in signals)
     verdict = stronger(action, rules_verdict) if kept else action
     if rules_verdict in ("QUARANTINE", "BLOCK"):
@@ -148,7 +151,7 @@ class MailModel:
 def model_problem(data: dict) -> str | None:
     if data.get("kind") != KIND or data.get("format") != FORMAT:
         return "not a mail meta-model of this version"
-    if data.get("features") != feature_names():
+    if data.get("features") != [name for name in feature_names() if name not in data.get("dropped", [])]:
         return "its features differ from the current mail signals (train it again)"
     if len(data.get("weights", [])) != len(data["features"]) + 1:
         return "the weights do not fit the feature list"
@@ -268,6 +271,7 @@ def matched_after_limits(benign: list[tuple[float, str, list[str], set[str]]], r
 
 def fit_on(records: list[dict], verdicts: list[str], config: dict, drop: tuple[str, ...] = ()) -> dict:
     """Train on these records: regularisation by cross-validation, weights, and thresholds matched to the rules' false alarms."""
+    drop = (*config.get("features_drop", []), *drop)
     names = [feature for feature in feature_names() if feature not in drop]
     index = {feature: k for k, feature in enumerate(names)}
     rows = [aggregator.to_row(record_features(record, config), index, len(names)) for record in records]
@@ -282,7 +286,7 @@ def fit_on(records: list[dict], verdicts: list[str], config: dict, drop: tuple[s
                                           rule_counts, config)
     else:  # Phase 29: on the model's own verdicts, before the limits
         thresholds = matched_thresholds([chosen["out_of_fold"][k] for k in benign], {level: count / len(benign) for level, count in rule_counts.items()})
-    return {"names": names, "rows": rows, "labels": labels, "weights": weights, "l2": chosen["l2"], "thresholds": thresholds, "training": training,
+    return {"dropped": [name for name in feature_names() if name in drop], "names": names, "rows": rows, "labels": labels, "weights": weights, "l2": chosen["l2"], "thresholds": thresholds, "training": training,
             "rule_rates": {level: round(count / len(benign), 5) for level, count in rule_counts.items()},
             "benign_out_of_fold": [chosen["out_of_fold"][k] for k in benign], "rule_counts": rule_counts}
 
@@ -308,15 +312,32 @@ def judge(model: "MailModel", records: list[dict], verdicts: list[str], config: 
             "auc": stats.auc(probabilities, truth)}
 
 
+def load_runs(spec: str) -> tuple[dict, list[dict], list[str]]:
+    """One run, or several joined with '+' (Phase 29c: train on every labelled run seen so far). They must share the text
+    model and the feeds setting; a message in more than one is kept once."""
+    metas, records, verdicts, seen = [], [], [], set()
+    for name in spec.split("+"):
+        meta, found = finaleval.load(name)
+        if metas and ((meta.get("model") or {}).get("digest") != (metas[0].get("model") or {}).get("digest") or meta.get("feeds") != metas[0].get("feeds")):
+            raise MailModelError(f"runs '{metas[0]['name']}' and '{name}' differ in text model or feeds: they cannot be joined")
+        metas.append(meta)
+        for record, verdict in zip(found, rule_verdicts(meta, found)):
+            if record["digest"] not in seen:
+                seen.add(record["digest"])
+                records.append(record)
+                verdicts.append(verdict)
+    return {**metas[0], "name": spec}, records, verdicts
+
+
 def train(run: str, name: str | None = None, config: dict | None = None, test_run: str | None = None) -> dict:
     """Train on a run. Without test_run: judge on its own held-out 30 % (Phase 29). With test_run: train on the whole run and
     judge on another run the model never saw, without any message the two share (Phase 29b, the cross-source test)."""
     config = config or settings()
-    name = name or (f"meta-{run}-on-{test_run}" if test_run else f"meta-{run}")
-    meta, records = finaleval.load(run)
+    label = run.replace("+", "-and-")
+    name = name or (f"meta-{label}-on-{test_run}" if test_run else f"meta-{label}")
+    meta, records, verdicts = load_runs(run)
     if not meta.get("model"):
         raise MailModelError(f"run '{run}' was collected without a text model, so layer 3 is missing; collect one with --model")
-    verdicts = rule_verdicts(meta, records)
     if test_run:
         test_meta, test_records = finaleval.load(test_run)
         if (test_meta.get("model") or {}).get("digest") != meta["model"]["digest"]:
@@ -344,7 +365,7 @@ def train(run: str, name: str | None = None, config: dict | None = None, test_ru
                                  f"{config['training']['min_per_class']} of each are needed")
     fitted = fit_on(train_records, train_verdicts, config)
     data = {"kind": KIND, "format": FORMAT, "name": name, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "features": fitted["names"], "weights": [round(w, 6) for w in fitted["weights"]], "thresholds": fitted["thresholds"], "l2": fitted["l2"],
+            "features": fitted["names"], "dropped": fitted["dropped"], "decide_from": config.get("decide_from", "ALERT"), "weights": [round(w, 6) for w in fitted["weights"]], "thresholds": fitted["thresholds"], "l2": fitted["l2"],
             "threshold_matching": config.get("threshold_matching", "before_limits"), "rule_false_alarms_on_training": fitted["rule_rates"],
             "trained_on": {"run": run, "messages": len(train_records), "phishing": sum(fitted["labels"]), "text_model": meta["model"]["name"],
                            "text_model_digest": meta["model"]["digest"], "feeds": meta.get("feeds"), "run_hashes": meta.get("data_hashes")}}
@@ -409,7 +430,7 @@ def live_decision(results: list[dict], signals, text: dict | None, rules_verdict
                                          f"({trained['text_model']}, {trained['text_model_digest']})"}
     link_actions = [item["recommended_action"] for item in results]
     probability = model.probability(features(link_actions, signals, text, config))
-    verdict, kept = govern(model.action(probability), link_actions, signals, rules_verdict, config)
+    verdict, kept = govern(model.action(probability), link_actions, signals, rules_verdict, {**config, "decide_from": model.data.get("decide_from", "ALERT")})
     return {"used": True, "verdict": verdict, "probability": round(probability, 4), "model": model.name, "rules_kept": kept}
 
 

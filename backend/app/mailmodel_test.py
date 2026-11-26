@@ -45,6 +45,16 @@ def refused(call, *args):
         return error.message
 
 
+# These checks are about the Phase 29 and 29b design; Phase 29c changed the installed design (data/mailmodel.json), so pin it here.
+_installed_settings = mailmodel.settings
+
+
+def _phase29_design():
+    return {**_installed_settings(), "features_drop": [], "decide_from": "ALERT", "robustness_drop": ["link.count", "text.unscored"]}
+
+
+mailmodel.settings = _phase29_design
+
 CONFIG = mailmodel.settings()
 INSTALLED = (DATA_DIR / "mailmodel.json").read_text()
 

@@ -155,7 +155,11 @@ def link_pass(links: list[str], routing: dict) -> tuple[list[str], list[str]]:
 def domain_key(link: str) -> str:
     """A link is reduced to a short hash of its registered domain: enough to count one visit per domain, nothing to read."""
     from urllib.parse import urlsplit
-    return "h" + hashlib.sha256(registered(urlsplit(link).hostname or "").encode()).hexdigest()[:10]
+    try:
+        host = urlsplit(link).hostname or ""
+    except ValueError:  # a malformed host, such as the [placeholder_1] that phishing_pot uses to hide addresses
+        host = ""
+    return "h" + hashlib.sha256(registered(host).encode()).hexdigest()[:10]
 
 
 def make_record(raw: bytes, label: str, source: str, ctx: Context) -> tuple[dict | None, str]:

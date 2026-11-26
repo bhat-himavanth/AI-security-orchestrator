@@ -24,6 +24,11 @@ and answers the two questions Phase 27 left open, each with a rule written down 
      much phishing as the mail rules at the same false alarms (alert_or_higher and review_or_higher, +0.005 allowed), with a
      significant gain at one of them, and its shuffled-label control predicts no better than chance (app/mailmodel.py).
 
+  5. May the local LLM settle grey mail (Phase 29c)? Yes only if, replayed on grey messages of a mail run (app/mailllm.py),
+     it settled at least a quarter of the grey benign ones and let no grey phishing message through. A yes sets
+     llm_may_settle in llmsettle.json: /ingest/email then asks the LLM about every REVIEW message and makes the ones it
+     settles an ALERT.
+
 With --apply, an answer that is decided sets the routing mode: "adaptive" (the AI gets the grey items) when the AI is
 kept, "baseline_only" (the rules decide, a person gets the grey items) when it is not. Each change is written to the
 audit log as a routing_changed entry. Answer 4 sets "decider" in mailmodel.json ("learned" with the model, or "rules"),
@@ -208,6 +213,40 @@ def mail_model_question() -> dict:
             "why": result["gate"]["why"]}
 
 
+def llm_settle_question() -> dict:
+    """Question 5 (Phase 29c): may the local LLM settle grey mail? Read from the newest check of app/mailllm.py."""
+    found = sorted(eval_dir().glob("mailllm-*.json"), key=lambda path: json.loads(path.read_text())["created"]) if eval_dir().exists() else []
+    if not found:
+        return {"run": None, "keep": None, "answer": None, "why": "No LLM check on grey mail: run python -m app.mailllm RUN (Phase 29c guide)."}
+    result = json.loads(found[-1].read_text())
+    keep = result["gate"]["settle"]
+    answer = None if keep is None else ("let the LLM settle grey mail (a REVIEW message it calls benign becomes an ALERT)" if keep
+                                         else "keep every grey mail item with a person (the LLM advises)")
+    return {"run": result["run"], "summary": result["summary"], "keep": keep, "answer": answer, "why": result["gate"]["why"]}
+
+
+def apply_llm_settle(report: dict, data_dir: Path | None = None) -> list[dict]:
+    """Set llm_may_settle in llmsettle.json from question 5, and log the change."""
+    question = report.get("llm_settle") or {}
+    if question.get("keep") is None:
+        return []
+    data_dir = data_dir or DATA_DIR
+    changes = []
+    path = data_dir / "llmsettle.json"
+    old_text = path.read_text(encoding="utf-8")
+    old = json.loads(old_text)["llm_may_settle"]
+    if old != question["keep"]:
+        new_text = re.sub(r'^(  "llm_may_settle": )(true|false)', rf'\g<1>{"true" if question["keep"] else "false"}', old_text, count=1, flags=re.M)
+        if json.loads(new_text)["llm_may_settle"] != question["keep"]:
+            raise RuntimeError("could not set llm_may_settle in llmsettle.json")
+        path.write_text(new_text, encoding="utf-8")
+        changes.append({"file": "llmsettle.json", "from": f"llm_may_settle {str(old).lower()}", "to": f"llm_may_settle {str(question['keep']).lower()}",
+                        "question": "llm_settle", "why": question["why"][:300], "report_created": report["created"]})
+    for change in changes:
+        get_store().record_system("routing_changed", change)
+    return changes
+
+
 def apply_mail_model(report: dict, data_dir: Path | None = None) -> list[dict]:
     """Set who decides mail from question 4, and log the change like a routing change."""
     question = report.get("mail_model") or {}
@@ -273,6 +312,7 @@ def build(mail_run: str | None = None) -> dict:
         "links_ai": ai_question(links=True),
         "learned_score": score_part(),
         "mail_model": mail_model_question(),
+        "llm_settle": llm_settle_question(),
     }
     path = report_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -331,6 +371,13 @@ def text(report: dict) -> str:
             lines.append(f"  review_or_higher  {who:<8} recall {row['recall']}  false alarms {row['false_positive_rate']}  precision {row['precision']}")
         lines.append(f"  McNemar on phishing: p = {model['p_value']}")
     lines.append(f"  answer: {model.get('answer') or 'not decided'}. {model.get('why', '')}")
+    settle = report.get("llm_settle") or {}
+    lines += ["", "QUESTION 5: the local LLM settling grey mail (fewer items for a person)"]
+    if settle.get("run"):
+        s = settle["summary"]
+        lines.append(f"  run {settle['run']}: {s['cases']} grey messages asked; benign settled {s['benign']['settled']} of {s['benign_cases']}, "
+                     f"phishing let through {s['phishing']['lowered']} of {s['phishing_cases']}; fallbacks {s['fallbacks']}; mean {s['seconds']['mean']} s")
+    lines.append(f"  answer: {settle.get('answer') or 'not decided'}. {settle.get('why', '')}")
     if report["learned_score"]:
         lines += ["", "LEARNED API SCORE (Phase 27, not used live)"]
         for row in report["learned_score"]:
@@ -347,7 +394,7 @@ def main(argv=None) -> int:
     print(text(report))
     print(f"\nsaved {report_path()}")
     if args.apply:
-        changes = apply(report) + apply_mail_model(report)
+        changes = apply(report) + apply_mail_model(report) + apply_llm_settle(report)
         for change in changes:
             print(f"routing: {change['file']} {change['from']} -> {change['to']} (written to the audit log)")
         if not changes:

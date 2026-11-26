@@ -6,7 +6,10 @@
   "split": {"train_share": 0.7, "seed": 29},
   "threshold_matching": "after_limits",
   "threshold_matching_note": "Set in Phase 29b (25 Nov 2026), before the cross-source run: thresholds matched to the rules' false alarms on the verdicts after the rules' limits. Phase 29 used before_limits, and its review_or_higher false alarms doubled because the containment floor added the rules' own contained messages. The rule ('gate') is unchanged.",
-  "robustness_drop": ["link.count", "text.unscored"],
+  "robustness_drop": [],
+  "features_drop": ["link.count", "text.unscored"],
+  "decide_from": "REVIEW",
+  "design_note": "Set in Phase 29c (26 Nov 2026), before the third run, from what Phase 29b showed on mailfresh: the two features link.count and text.unscored are left out (without them the model generalised better), and the model decides REVIEW and above only, while the rules keep the choice between ALLOW and ALERT (its ALERT threshold did not transfer to other benign sources). It is trained on mailfinal and mailfresh together and judged on mailthird, which neither model has seen. The rule ('gate') is unchanged.",
   "features": {"link_count_cap": 10},
   "training": {
     "folds": 5,

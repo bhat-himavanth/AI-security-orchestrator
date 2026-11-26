@@ -1,0 +1,368 @@
+{
+ "run": "mailfinal+mailfresh+mailthird",
+ "created": "2026-11-26T08:50:09+00:00",
+ "model": "qwen2.5:3b",
+ "prompt_version": "advice-v1",
+ "grey": {
+  "messages": 802,
+  "phishing": 789
+ },
+ "summary": {
+  "cases": 33,
+  "benign_cases": 13,
+  "phishing_cases": 20,
+  "benign": {
+   "settled": 0,
+   "to_person": 13
+  },
+  "phishing": {
+   "lowered": 0,
+   "kept": 20
+  },
+  "fallbacks": 1,
+  "seconds": {
+   "mean": 49.6,
+   "max": 95.1
+  }
+ },
+ "cases": [
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 23.3,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 17.5,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 49.5,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 78.8,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phishing-pot",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 95.1,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 58.9,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 51.9,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phishing-pot-2",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 20.4,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 54.8,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phishing-pot",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 56.7,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phish-archive",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 67.5,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phish-archive",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 56.6,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 54.1,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 51.0,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phish-archive",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 48.9,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 24.1,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 51.4,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "phish-archive",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 58.2,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 62.6,
+   "settled": false
+  },
+  {
+   "phishing": true,
+   "source": "nazario-2024-25",
+   "status": "ok",
+   "verdict": "attack",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 50.1,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "spamassassin-hard",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 14.5,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "spamassassin-easy2",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 54.7,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "benign",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 67.4,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "benign",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 64.0,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "benign",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 63.0,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 51.4,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "spamassassin-hard",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 16.0,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "spamassassin-easy2",
+   "status": "failed",
+   "verdict": null,
+   "suggested_action": null,
+   "failures": [
+    "guard_unknown_evidence",
+    "guard_unknown_evidence"
+   ],
+   "seconds": 66.2,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "second-account",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 50.2,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "second-account",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 43.0,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "second-account",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 19.9,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "benign",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 54.8,
+   "settled": false
+  },
+  {
+   "phishing": false,
+   "source": "my-inbox",
+   "status": "ok",
+   "verdict": "unsure",
+   "suggested_action": "REVIEW",
+   "failures": [],
+   "seconds": 41.4,
+   "settled": false
+  }
+ ],
+ "gate": {
+  "settle": false,
+  "settled_share": 0.0,
+  "why": "grey benign settled 0 of 13 (0%, needed 25%); grey phishing let through 0 of 20 (allowed 0)"
+ }
+}

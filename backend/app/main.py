@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import advice, mailmodel
+from app import advice, mailllm, mailmodel
 from app.apisec import collect as api_collect
 from app.apisec import poller as api_poller
 from app.apisec.records import ApiBatch
@@ -403,7 +403,12 @@ def ingest_email(request: IngestRequest, mode: Mode | None = None, policy_mode: 
         answer["verdict_source"] = "learned" if answer["verdict"] != answer["link_verdict"] else "links"
     elif learned:
         answer["learned"] = {"fallback": learned["reason"]}  # the setting asks for the model but it cannot be used: the rules decide
-    if answer["verdict_source"] in ("mail", "learned"):
+    settled = mailllm.live_settle(results, facts.signals, facts.text, answer["verdict"])  # Phase 29c: only once question 5 passed
+    if settled is not None:
+        answer["llm"] = settled
+        if settled["settled"]:
+            answer.update(verdict="ALERT", decided_by="local_ai", verdict_source="llm")
+    if answer["verdict_source"] in ("mail", "learned", "llm"):
         answer["verdict_event"] = None  # the message was raised by what surrounds the links, not by one link
     answer["audit"] = get_store().record_mail({
         "message_ref": message_reference(answer["message_ref"]), "verdict": answer["verdict"], "link_verdict": answer["link_verdict"],

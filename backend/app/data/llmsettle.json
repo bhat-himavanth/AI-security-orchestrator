@@ -1,0 +1,7 @@
+{
+  "version": "1.0",
+  "note": "Question 5 (Phase 29c): may the local LLM settle grey mail, so that a message the rules sent to a person (REVIEW) is closed as an ALERT without one? Written on 26 Nov 2026, before the run. llm_may_settle is set by python -m app.finalreport --apply from the check of app/mailllm.py. While it is false, a REVIEW message stays with a person and the LLM only advises. If the third run alone has fewer than min_benign_cases grey benign messages, the check is run once on mailfinal+mailfresh+mailthird together (the LLM was never tuned on any of them); that run's answer is the answer.",
+  "llm_may_settle": false,
+  "cases": {"phishing": 20, "benign": 20, "seed": 29},
+  "gate": {"min_settled_share": 0.25, "max_lowered": 0, "min_benign_cases": 5}
+}
