@@ -146,7 +146,7 @@ with sync_playwright() as pw:
     page.click("#refresh")
     page.wait_for_timeout(600)
     check("when the page the analyst is on has emptied, the console steps back to the last page that still has items", "offset=50" in asked[-2] and "offset=25" in asked[-1] and "Items 26-45" in words(), str(asked[-2:]))
-    page.fill("#analyst", "tester")
+    page.eval_on_selector("#analyst", "(box, name) => box.value = name", "tester")
     page.fill("#token", "secret-for-the-test")
     approve_rows = lambda: page.evaluate("() => [...document.querySelectorAll('#tab-analyst #al-list tbody tr')].map((row, number) => row.innerText.includes('Approve') ? number : -1).filter(number => number >= 0)")
     page.click(f"#tab-analyst #al-list tbody tr:nth-child({approve_rows()[0] + 1}) input[type=checkbox]")
@@ -160,7 +160,7 @@ with sync_playwright() as pw:
     check("a confirmation waiting on one page does not carry over to the same pick on another page", page.is_visible("#tab-analyst .bulk button:has-text('Approve 2')") and not page.is_visible("#tab-analyst .bulk button:has-text('Confirm: Approve 2')"))
     page.click(following)
     page.wait_for_timeout(400)
-    page.fill("#analyst", "")
+    page.eval_on_selector("#analyst", "(box, name) => box.value = name", "")
     page.fill("#token", "")
     check("the old Load more and Back buttons are gone", "Load 25 more" not in words() and "Back to 25" not in words())
     served["pager"] = None
@@ -202,9 +202,9 @@ with sync_playwright() as pw:
 
     page.click("#tab-analyst button:has-text('Approve') >> nth=0")
     page.wait_for_timeout(200)
-    check("Approve without a token and analyst id sends nothing and says why", sent == [] and "Type an analyst id" in page.inner_text("#toast"), page.inner_text("#toast")[:60])
+    check("Approve without a token sends nothing and says why", sent == [] and "Type the audit token" in page.inner_text("#toast"), page.inner_text("#toast")[:60])
 
-    page.fill("#analyst", "tester")
+    page.eval_on_selector("#analyst", "(box, name) => box.value = name", "tester")
     page.fill("#token", "T0KEN")
     page.fill("#note-analyst", "from the analyst view")
     page.click("#tab-analyst button:has-text('Approve') >> nth=0")
@@ -270,13 +270,9 @@ with sync_playwright() as pw:
     page.click("#tab-analyst .bulk button:has-text('Clear')")
 
     decided_rows = lambda: page.query_selector_all("#tab-analyst #al-decided tbody tr")
-    check("the decided list shows only the analyst's own answers, with no note", len(decided_rows()) == 1 and "tester" in decided_rows()[0].inner_text() and "private words" not in page.inner_text("#tab-analyst"))
-    page.uncheck("#al-mine")
-    check("unticking 'only mine' shows everyone's answers", len(decided_rows()) == 2 and "colleague" in page.inner_text("#al-decided"))
-    page.check("#al-mine")
-    page.fill("#analyst", "nobody")
-    check("an analyst with no answers yet is told so", "No decision by nobody yet" in page.inner_text("#al-decided"))
-    page.fill("#analyst", "tester")
+    check("the decided list shows everyone's answers (no name box until sign-in), with no note", len(decided_rows()) == 2 and "colleague" in page.inner_text("#al-decided")
+          and "private words" not in page.inner_text("#tab-analyst"))
+    check("there is no 'only mine' filter and no analyst id box", not page.query_selector("#al-mine") and not page.is_visible("#analyst"))
 
     page.fill("#al-lookupid", "B-0")
     page.click("#tab-analyst button:has-text('Look up')")
@@ -305,7 +301,7 @@ with sync_playwright() as pw:
     check("?view=full shows the earlier views (with API since Phase 28b), Overview first, and no analyst view", labels == ["Overview", f"Approvals ({overview['approvals']['by_status']['pending']})", "Actions", "Mail", "API", "Layers", "Audit", "Evaluation", "Policy", "Try it"] and not page.is_visible("#tab-analyst"), str(labels))
     check("the full dashboard says so, links back to the console and has export and print", "full dashboard" in page.inner_text("#title") and page.inner_text("#modelink") == "Analyst console" and page.is_visible("#exportjson") and page.is_visible("#print"))
 
-    page.fill("#analyst", "tester")
+    page.eval_on_selector("#analyst", "(box, name) => box.value = name", "tester")
     page.fill("#token", "T0KEN")
     page.click("#tabs button:has-text('Approvals')")
     page.fill("#note", "from the approvals view")
@@ -330,21 +326,18 @@ with sync_playwright() as pw:
 
     # sign-in switched off (ANALYST_AUTH=off on the server): no token box, a note, and decisions without a token
     off = {**overview, "analyst": {**overview["analyst"], "trust": {**overview["analyst"]["trust"], "auth": {"analyst_actions": "off"},
-           "notes": ["Sign-in is switched off: anyone who can open this page can approve and reject. The analyst id is recorded but not verified."]}}}
+           "notes": []}}}
     served["overview"] = off
     page.click("#refresh")
     page.wait_for_timeout(400)
-    check("with sign-in off the token box is hidden and the analyst id box stays", not page.is_visible("#token") and page.is_visible("#analyst"))
-    check("with sign-in off the console says so in amber, not as a problem", "Sign-in is switched off" in page.inner_text("#tab-analyst .statusline.note") and "statusline note" in page.get_attribute("#tab-analyst .statusline.note", "class") and "statusline bad" in page.get_attribute("#tab-analyst .statusline", "class"))
+    check("with sign-in off the token box is hidden and there is no analyst id box", not page.is_visible("#token") and not page.is_visible("#analyst"))
+    check("with sign-in off the console shows no sign-in note", "Sign-in is switched off" not in page.inner_text("#tab-analyst"))
     sent[:] = []
     first_approval = next(index for index, item in enumerate(queue) if item["queue"] == "approval")
     approve_row = f"#tab-analyst #al-list tbody tr:nth-child({first_approval + 1}) button:has-text('Approve')"
     page.click(approve_row)
-    check("with sign-in off, Approve without an analyst id sends nothing and asks only for the id", sent == [] and "Type an analyst id in the header first" in page.inner_text("#toast") and "token" not in page.inner_text("#toast"), page.inner_text("#toast")[:70])
-    page.fill("#analyst", "tester")
-    page.click(approve_row)
     page.wait_for_timeout(400)
-    check("with sign-in off, Approve sends the decision and the analyst id and no token header", len(sent) == 1 and sent[0]["body"]["analyst"] == "tester" and sent[0]["body"]["decision"] == "approve" and sent[0]["token"] is None, str(sent))
+    check("with sign-in off, Approve sends the decision as 'analyst' and no token header", len(sent) == 1 and sent[0]["body"]["analyst"] == "analyst" and sent[0]["body"]["decision"] == "approve" and sent[0]["token"] is None, str(sent))
     sent[:] = []
     approval_rows = [index for index, item in enumerate(queue) if item["queue"] == "approval"]
     for index in approval_rows[:2]:
@@ -352,7 +345,7 @@ with sync_playwright() as pw:
     page.click("#tab-analyst .bulk button:has-text('Approve 2')")
     page.click("#tab-analyst .bulk button:has-text('Confirm: Approve 2')")
     page.wait_for_timeout(500)
-    check("with sign-in off a bulk answer works without a token as well", len(sent) == 2 and all(entry["token"] is None and entry["body"]["analyst"] == "tester" for entry in sent), str(sent))
+    check("with sign-in off a bulk answer works without a token as well", len(sent) == 2 and all(entry["token"] is None and entry["body"]["analyst"] == "analyst" for entry in sent), str(sent))
     served["overview"] = overview
     page.click("#refresh")
     page.wait_for_timeout(400)

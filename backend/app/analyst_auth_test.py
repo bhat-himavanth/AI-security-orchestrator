@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as name, isolated(Path(name)):
             check(f"ANALYST_AUTH={value!r} switches the token off", analyst_auth_off())
         os.environ["ANALYST_AUTH"] = "off"
         shown = trust()
-        check("the overview says sign-in is off, in words, and names the consequence", shown["auth"] == {"analyst_actions": "off"} and len(shown["notes"]) == 1 and "anyone who can open this page can approve" in shown["notes"][0])
+        check("the overview says sign-in is off, without a note on the page (left out until sign-in is built)", shown["auth"] == {"analyst_actions": "off"} and shown["notes"] == [])
         check("the note is not a problem (the status line stays green)", shown["problems"] == [] or all("Sign-in" not in text for text in shown["problems"]))
 
         bad_id = decide(waiting[0], {"decision": "approve", "analyst": "Bad Name!"})

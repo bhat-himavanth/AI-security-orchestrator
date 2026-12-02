@@ -100,7 +100,7 @@ with sync_playwright() as pw:
     check("an API grey case offers Malicious and Benign, not Phishing", "Malicious" in buttons and "Benign" in buttons and "Phishing" not in buttons)
     log4 = row_of(page, "api.jndi_lookup")
     check("the proposed rate limit offers Approve and Reject", log4 > 0 and "Approve" in page.inner_text(f"#tab-analyst #al-list tbody tr:nth-child({log4})"))
-    page.fill("#analyst", "tester")
+    page.eval_on_selector("#analyst", "(box, name) => box.value = name", "tester")
     page.click(f"#tab-analyst #al-list tbody tr:nth-child({ssrf}) button:has-text('Malicious')")
     page.wait_for_timeout(300)
     check("Malicious sends the decision 'malicious' for that item", sent and sent[-1]["body"]["decision"] == "malicious" and sent[-1]["body"]["analyst"] == "tester", str(sent[-1:]))

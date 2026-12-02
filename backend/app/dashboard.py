@@ -442,7 +442,7 @@ def trust_strip(verify: dict, status: dict, lay: dict) -> dict:
     sign_in_off = analyst_auth_off()
     return {
         "problems": problems,
-        "notes": ["Sign-in is switched off: anyone who can open this page can approve and reject. The analyst id is recorded but not verified."] if sign_in_off else [],
+        "notes": [],  # the sign-in note is left out until sign-in is built (Phase 30)
         "auth": {"analyst_actions": "off" if sign_in_off else "token"},
         "audit": {"ok": bool(verify.get("ok")), "entries": status.get("entries"), "first_break": verify.get("first_break")},
         "feeds": {"enabled": bool((lay.get("intel") or {}).get("enabled")), "total": len(feeds), "stale": feeds_late,

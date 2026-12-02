@@ -127,7 +127,7 @@ button.small { padding: 2px 8px; font-size: 12px; }
   <span class="muted" id="updated">not loaded</span>
   <span class="grow"></span>
   <label><input type="checkbox" id="auto" checked> refresh every 30 s</label>
-  <label>Analyst id <input id="analyst" size="12" placeholder="e.g. himavanth" autocomplete="off" title="lower-case letters, digits, dot, dash, underscore"></label>
+  <input id="analyst" type="hidden" value="analyst"><!-- no name box until sign-in: every decision is recorded as "analyst" -->
   <label id="token-label">Audit token <input id="token" type="password" size="14" placeholder="for approve / release" autocomplete="off"></label>
   <a id="modelink" class="button" href="?view=full">Full dashboard</a>
   <button id="refresh">Refresh</button>
@@ -156,7 +156,7 @@ button.small { padding: 2px 8px; font-size: 12px; }
 const VERDICTS = ["ALLOW", "ALERT", "REVIEW", "QUARANTINE", "BLOCK"];
 // Two screens in one page. /dashboard is the analyst console (one view, no tabs); /dashboard?view=full has the nine views for understanding and demonstration.
 const FULL = new URLSearchParams(location.search).get("view") === "full";
-const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), search: "", proposed: "", sort: "time", picked: new Set(), confirm: null, page: 0, mineOnly: true, days: 30, run: null, point: null, timer: null };
+const state = { overview: null, evaluation: null, tab: FULL ? "overview" : "analyst", open: new Set(), search: "", proposed: "", sort: "time", picked: new Set(), confirm: null, page: 0, days: 30, run: null, point: null, timer: null };
 const TABS = !FULL ? [["analyst", "Analyst"]] : [["overview", "Overview"], ["approvals", "Approvals"], ["actions", "Actions"], ["mail", "Mail"], ["apitraffic", "API"], ["system", "Layers"], ["audit", "Audit"], ["evaluation", "Evaluation"], ["policy", "Policy"], ["tryit", "Try it"]];
 
 function h(tag, attrs, ...children) {
@@ -493,13 +493,11 @@ function drawQueue() {
 function drawDecided() {
   const box = document.getElementById("al-decided");
   if (!box || !state.overview) return;
-  const me = document.getElementById("analyst").value.trim();
-  const all = state.overview.analyst.decided || [];
-  const mine = state.mineOnly && me ? all.filter(item => item.decided_by === me) : all;
+  const mine = state.overview.analyst.decided || [];
   clear(box).append(
     mine.length
       ? table(["When", "Item", "Answer", "By"], mine.slice(0, RECENT_SHOWN * 2).map(item => [when(item.decided_ts), h("div", {}, badge(item.proposed_action), item.merged_events ? h("span", { class: "muted" }, "  " + (1 + item.merged_events) + " events") : ""), item.decision, item.decided_by]))
-      : h("div", { class: "empty" }, state.mineOnly && me ? `No decision by ${me} yet.` : "No decision has been made yet."),
+      : h("div", { class: "empty" }, "No decision has been made yet."),
     h("div", { class: "muted" }, "An approved action can be released under Recently done. A rejected or answered item cannot be reopened."));
 }
 function drawAnalyst(o, force) {
@@ -518,7 +516,6 @@ function drawAnalyst(o, force) {
   search.value = state.search;
   const proposed = select(["", ...proposals], state.proposed, name => name || "all proposals", name => { state.proposed = name === 0 ? "" : name; state.confirm = null; drawQueue(); });
   const order = select(["time", "risk"], state.sort, name => name === "time" ? "soonest to expire first" : "highest risk first", name => { state.sort = name; drawQueue(); });
-  const mine = h("input", { type: "checkbox", id: "al-mine", checked: state.mineOnly ? true : null, onchange: event => { state.mineOnly = event.target.checked; drawDecided(); } });
   const lookup = h("input", { id: "al-lookupid", style: { width: "min(100%, 24em)", boxSizing: "border-box" }, placeholder: "event id, e.g. SEED-1234567", autocomplete: "off" });
   root.append(
     statusLine(a.trust),
@@ -528,7 +525,6 @@ function drawAnalyst(o, force) {
     h("div", { class: "row", style: { margin: "8px 0" } }, search, proposed, order),
     h("div", { id: "al-list" }),
     h("div", { class: "section-title" }, "Decided"),
-    h("div", { class: "row muted" }, mine, h("label", { for: "al-mine" }, "only mine (the analyst id in the header)")),
     h("div", { id: "al-decided" }),
     h("div", { class: "section-title" }, "Recently done"),
     done.length
@@ -617,7 +613,7 @@ const signInOff = () => !!(state.overview && state.overview.analyst && state.ove
 function needsToken() {
   const token = document.getElementById("token").value.trim();
   const analyst = document.getElementById("analyst").value.trim();
-  if (!analyst || (!token && !signInOff())) { toast(signInOff() ? "Type an analyst id in the header first." : "Type an analyst id and the audit token in the header first."); return null; }
+  if (!analyst || (!token && !signInOff())) { toast("Type the audit token in the header first."); return null; }
   if (!/^[a-z0-9_.\-]{1,32}$/.test(analyst)) { toast("The analyst id may hold only lower-case letters, digits, dot, dash and underscore (up to 32), for example himavanth."); return null; }
   return analyst;
 }
@@ -1007,7 +1003,6 @@ function schedule() {
   clearInterval(state.timer);
   state.timer = setInterval(() => { if (document.getElementById("auto").checked && !["tryit", "evaluation"].includes(state.tab) && document.visibilityState === "visible") load(); }, 30000);
 }
-document.getElementById("analyst").addEventListener("input", () => { if (state.tab === "analyst") drawDecided(); });
 document.getElementById("refresh").addEventListener("click", async () => { state.evaluation = null; await load(); if (state.tab === "evaluation") drawEvaluation(); toast("refreshed"); });
 document.getElementById("exportjson").addEventListener("click", () => {
   if (!state.overview) { toast("Nothing is loaded yet."); return; }
